@@ -1,0 +1,113 @@
+import logging
+import os
+import smtplib
+from email.message import EmailMessage
+from typing import List, Tuple
+from urllib.parse import quote
+
+import requests
+
+
+LOGGER = logging.getLogger(__name__)
+
+
+class NotificationError(RuntimeError):
+    pass
+
+
+class NotificationDispatcher:
+    def __init__(self, config: dict):
+        self.settings = config.get("notifications", {})
+        self.sessions: List[Tuple[str, dict]] = []
+        self._load_configured()
+
+    def _value(self, section: dict, key: str, fallback: str = "") -> str:
+        env_name = section.get(key, "")
+        return os.getenv(env_name or "", fallback) if env_name else fallback
+
+    def _load_configured(self) -> None:
+        telegram = self.settings.get("telegram", {})
+        token = self._value(telegram, "bot_token_env")
+        chat_id = self._value(telegram, "chat_id_env")
+        if token and chat_id:
+            self.sessions.append(("telegram", {"token": token, "chat_id": chat_id}))
+
+        bark = self.settings.get("bark", {})
+        bark_key = self._value(bark, "key_env")
+        if bark_key:
+            self.sessions.append(("bark", {"key": bark_key}))
+
+        serverchan = self.settings.get("serverchan", {})
+        sendkey = self._value(serverchan, "sendkey_env")
+        if sendkey:
+            self.sessions.append(("serverchan", {"sendkey": sendkey}))
+
+        smtp = self.settings.get("smtp", {})
+        fields = {
+            key: self._value(smtp, env_key)
+            for key, env_key in (
+                ("host", "host_env"), ("port", "port_env"), ("user", "user_env"),
+                ("password", "password_env"), ("to", "to_env"), ("from", "from_env"),
+            )
+        }
+        if fields["host"] and fields["to"] and fields["from"]:
+            fields["port"] = fields["port"] or "587"
+            fields["use_tls"] = self._value(smtp, "use_tls_env", "true").lower() not in ("0", "false", "no")
+            self.sessions.append(("smtp", fields))
+
+    def send(self, title: str, body: str) -> bool:
+        if not self.sessions:
+            LOGGER.error("No notification provider is configured; alert was not delivered: %s\n%s", title, body)
+            return False
+        successes = 0
+        errors = []
+        for name, values in self.sessions:
+            try:
+                if name == "telegram":
+                    response = requests.post(
+                        "https://api.telegram.org/bot{}/sendMessage".format(values["token"]),
+                        json={"chat_id": values["chat_id"], "text": "{}\n\n{}".format(title, body)},
+                        timeout=20,
+                    )
+                    response.raise_for_status()
+                    if not response.json().get("ok"):
+                        raise NotificationError("Telegram API returned ok=false")
+                elif name == "bark":
+                    url = "https://api.day.app/{}/{}/{}".format(
+                        quote(values["key"], safe=""), quote(title, safe=""), quote(body, safe="")
+                    )
+                    requests.get(url, timeout=20).raise_for_status()
+                elif name == "serverchan":
+                    response = requests.post(
+                        "https://sctapi.ftqq.com/{}.send".format(quote(values["sendkey"], safe="")),
+                        data={"title": title, "desp": body}, timeout=20,
+                    )
+                    response.raise_for_status()
+                    if response.json().get("code", 0) != 0:
+                        raise NotificationError("Server酱 API returned an error")
+                elif name == "smtp":
+                    self._send_smtp(values, title, body)
+                successes += 1
+            except Exception as exc:  # Keep the provider secret out of logs.
+                errors.append("{}: {}".format(name, type(exc).__name__))
+                # Exception messages can include credential-bearing request URLs.
+                LOGGER.warning("Notification provider %s failed (%s)", name, type(exc).__name__)
+        if successes == 0:
+            raise NotificationError("All configured notification providers failed: " + ", ".join(errors))
+        if errors:
+            LOGGER.warning("Some notification providers failed: %s", ", ".join(errors))
+        return True
+
+    @staticmethod
+    def _send_smtp(values: dict, title: str, body: str) -> None:
+        message = EmailMessage()
+        message["Subject"] = title
+        message["From"] = values["from"]
+        message["To"] = values["to"]
+        message.set_content(body)
+        with smtplib.SMTP(values["host"], int(values["port"]), timeout=20) as server:
+            if values["use_tls"]:
+                server.starttls()
+            if values["user"]:
+                server.login(values["user"], values["password"])
+            server.send_message(message)

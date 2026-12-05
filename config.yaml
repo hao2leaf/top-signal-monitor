@@ -1,0 +1,87 @@
+symbol: MRNA
+
+data:
+  provider: yfinance
+  history_years: 2
+  # Additional data before the monitoring window warms up rolling indicators.
+  warmup_days: 120
+  retry_count: 3
+  retry_delay_seconds: 3
+  timeout_seconds: 30
+
+market:
+  calendar: NYSE
+  timezone: America/New_York
+
+schedule:
+  # GitHub cron is UTC. Four entries cover EDT and EST; the script checks
+  # these local windows and skips the other two UTC occurrences.
+  intraday_window_start: "15:10"
+  intraday_window_end: "15:35"
+  close_window_start: "16:20"
+  close_window_end: "16:50"
+
+indicators:
+  sma_days: [10, 20, 50]
+  rsi_period: 14
+  atr_period: 14
+  atr_mean_days: 60
+  volume_mean_days: 20
+  high_days: [20, 60]
+  return_days: 15
+  swing_left: 5
+  swing_right: 5
+  weekly_sma_period: 10
+
+thresholds:
+  overheat:
+    sma50_premium: 0.35
+    daily_rsi: 78
+    weekly_rsi: 80
+    return_15d: 0.40
+    consecutive_green_weeks: 5
+    atr_multiple: 1.5
+    required_count: 2
+  reversal:
+    high60_distance_gate: 0.05
+    t1_close_position_max: 0.33
+    t1_volume_multiple: 1.5
+    t3_gap_up: 0.03
+    t4_high60_distance_max: 0.10
+    t4_daily_drop: 0.07
+    t4_volume_multiple: 2.0
+    t5_gap_down: 0.02
+    t6_rsi_divergence: 5
+    key_level: 281.0
+    t7_close_below_key_level: 0.02
+  confirmation:
+    sma20_below_sessions: 2
+    drawdown_for_instruction: 0.20
+  invalidation:
+    trading_sessions: 10
+
+notifications:
+  # Values name environment variables. Secrets are never stored in this file.
+  telegram:
+    bot_token_env: TELEGRAM_BOT_TOKEN
+    chat_id_env: TELEGRAM_CHAT_ID
+  bark:
+    key_env: BARK_KEY
+  serverchan:
+    sendkey_env: SERVERCHAN_SENDKEY
+  smtp:
+    host_env: SMTP_HOST
+    port_env: SMTP_PORT
+    user_env: SMTP_USER
+    password_env: SMTP_PASSWORD
+    to_env: SMTP_TO
+    from_env: SMTP_FROM
+    use_tls_env: SMTP_USE_TLS
+
+state:
+  path: state.json
+
+reports:
+  directory: reports
+  backtest_markdown: reports/backtest_report.md
+  backtest_chart: reports/mrna_backtest.png

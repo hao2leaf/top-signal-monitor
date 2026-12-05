@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "current_level": 0,
+  "armed": false,
+  "armed_since": null,
+  "armed_signals": [],
+  "fired_signals": {},
+  "level2_events": [],
+  "invalidations": [],
+  "provisional": [],
+  "last_processed_date": null
+}
