@@ -79,18 +79,24 @@ GitHub Actions 的计划任务可能比 cron 时间晚几分钟；允许窗口�
 python -m mrna_monitor.backtest
 ```
 
-默认从 2019-09-01 拉取数据以预热指标，回放 2020-01 至 2022-06，并按行情最后日期列出最近 12 个月信号。输出：
+回测按 yfinance → Stooq → 本地 CSV 的顺序取数，并要求数据覆盖到最新已完成的 NYSE 交易日。默认从 `config.yaml` 中的 2018-10-01 开始热身，分别统计 2020-01 至 2022-06、2022-07 至 2025-06、2025-07 至最新交易日；第三段的结束日自动按最新完成交易日确定。如果三种来源都不可用或数据落后，命令会失败并说明各来源错误，不会生成一份假称覆盖最新行情的报告。
+
+本地 CSV 仅在 yfinance 和 Stooq 均失败时作为最后回退，默认路径为 `data/MRNA.csv`，可用 `--input-csv path.csv` 指定备用文件。CSV 需要包含 `Date,Open,High,Low,Close,Volume` 列，并至少有最新已完成交易日的数据。
+
+若当前网络或代理阻断数据源，将代码推送到 GitHub 后，进入 **Actions → MRNA backtest report → Run workflow** 手动触发；完成后在运行页面的 **Artifacts** 下载 Markdown 报告和图表。工作流使用同样的 yfinance → Stooq → 本地 CSV 顺序。
+
+输出：
 
 - `reports/backtest_report.md`
 - `reports/mrna_backtest.png`
 
-也可以用 `--input-csv path.csv` 离线回放；CSV 需含 `Date,Open,High,Low,Close,Volume` 列。若离线数据已过期，报告会标明它的最后日期，最近 12 个月章节会按数据末端计算。
+Regime 前提在 `config.yaml` 可调：收盘较 SMA50 高至少 30% 或 60 日涨幅至少 80%，并且收盘价距滚动 252 交易日最高价不超过 15%。不满足时信号只写入 `state.json` 的 `signal_log` 并标记 `suppressed_by_regime`，不改变监测等级、不推送。
 
-Markdown 报告列出 Level 2 / Level 3 信号、5/10/20 个交易日后的收盘涨跌幅、是否失效、二级信号失效次数，以及第一个未失效二级信号相对 2021 年 8 月最高价的日期和价格差。`N/A` 表示窗口后续交易日不足。
+Markdown 报告包含三段期间过滤前后的 O/T/C 信号数、L2 失效率和信号相对区间最高点的平均提前/滞后交易日；逐条 L2/L3 信号的 5/10/20/60 日收益、MAE、MFE；L2/L3 胜率与 MAE/MFE 中位数；全部 L3 的 60 日走势和 2021-01（约 USD 105）、2024-02（约 USD 100）附近信号复查。胜率按完整 60 日收盘收益为负计算；MAE 是最低点出现前的最大上行，MFE 是 60 日内最大下跌。`N/A` 表示后续数据不足 60 个交易日。
 
 ## 测试
 
-每个 O1–O5、T1–T8、C1–C3 都有构造数据用例：
+每个 O1–O5、T1–T8、C1–C3 都有构造数据用例；新增测试覆盖 regime 的 OR/AND 边界、252 日高点和不通过时只记录不升级。手动回测 workflow 会先运行整套测试：
 
 ```powershell
 python -m pytest -q

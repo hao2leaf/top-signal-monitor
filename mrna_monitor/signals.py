@@ -86,6 +86,34 @@ def confirmation_signals(row: pd.Series, thresholds: dict) -> List[str]:
     return found
 
 
+def regime_filter_status(row: pd.Series, config: dict):
+    """Return whether the parabolic regime gate passes and its audit metrics."""
+    settings = config.get("regime_filter", {})
+    if not settings.get("enabled", False):
+        return True, {"enabled": False, "growth_ok": True, "near_52w_high": True}
+
+    close = _num(row, "Close")
+    sma50 = _num(row, "sma50")
+    return60 = _num(row, "return60")
+    high52w = _num(row, "high52w")
+    premium = close / sma50 - 1.0 if sma50 > 0 and math.isfinite(close) else float("nan")
+    distance = (high52w - close) / high52w if high52w > 0 and math.isfinite(close) else float("nan")
+    premium_min = float(settings.get("min_sma50_premium", 0.30))
+    return_min = float(settings.get("min_return", 0.80))
+    distance_max = float(settings.get("max_distance_from_52w_high", 0.15))
+    growth_ok = premium >= premium_min or return60 >= return_min
+    near_high = distance <= distance_max
+    metrics = {
+        "enabled": True,
+        "sma50_premium": premium if math.isfinite(premium) else None,
+        "return60": return60 if math.isfinite(return60) else None,
+        "distance_from_52w_high": distance if math.isfinite(distance) else None,
+        "growth_ok": bool(growth_ok),
+        "near_52w_high": bool(near_high),
+    }
+    return bool(growth_ok and near_high), metrics
+
+
 def evaluate_conditions(frame: pd.DataFrame, index: int, state: dict, config: dict) -> Dict[str, List[str]]:
     row = frame.iloc[index]
     overheat = overheat_signals(row, config["thresholds"])

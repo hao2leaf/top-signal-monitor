@@ -1,10 +1,14 @@
 import json
+import logging
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from .signals import confirmation_signals, overheat_signals, reversal_signals
+from .signals import confirmation_signals, overheat_signals, regime_filter_status, reversal_signals
+
+
+LOGGER = logging.getLogger(__name__)
 
 
 def empty_state() -> dict:
@@ -60,10 +64,38 @@ def _new_signals(state: dict, names: List[str], swing_id: str, level: int, sessi
             continue
         fired[name] = {"swing_id": swing_id, "date": session_date, "level": level}
         state.setdefault("signal_log", []).append(
-            {"signal": name, "swing_id": swing_id, "date": session_date, "level": level}
+            {"signal": name, "swing_id": swing_id, "date": session_date, "level": level, "status": "triggered"}
         )
         new.append(name)
     return new
+
+
+def log_suppressed_signals(state: dict, groups: dict, swing_id: str, session_date: str, regime_metrics: dict) -> None:
+    """Persist signal hits rejected by the regime gate without making them active."""
+    level_for_group = {"level1": 1, "level2": 2, "level3": 3}
+    log = state.setdefault("signal_log", [])
+    existing = {
+        (item.get("date"), item.get("signal"), item.get("status"))
+        for item in log
+    }
+    added = []
+    for group, names in groups.items():
+        for name in names:
+            key = (session_date, name, "suppressed_by_regime")
+            if key in existing:
+                continue
+            log.append({
+                "signal": name,
+                "swing_id": swing_id,
+                "date": session_date,
+                "level": level_for_group[group],
+                "status": "suppressed_by_regime",
+                "regime": regime_metrics,
+            })
+            existing.add(key)
+            added.append(name)
+    if added:
+        LOGGER.info("Regime filter suppressed %s on %s; recorded in signal_log", ", ".join(added), session_date)
 
 
 def _age_in_sessions(index: pd.DatetimeIndex, event_date: str, current_date: str) -> Optional[int]:
@@ -127,18 +159,40 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict) ->
     alerts = _check_invalidations(frame, index, state, config)
     overheat = overheat_signals(row, config["thresholds"])
     required = int(config["thresholds"]["overheat"]["required_count"])
+    would_arm = bool(state.get("armed", False)) or len(overheat) >= required
+    armed_since_for_eval = (
+        state.get("armed_since") if state.get("armed", False)
+        else session_date if would_arm
+        else None
+    )
+    reversal = reversal_signals(
+        frame,
+        index,
+        would_arm,
+        armed_since_for_eval,
+        config["thresholds"],
+    )
+    confirmation = confirmation_signals(row, config["thresholds"])
+    regime_passes, regime_metrics = regime_filter_status(row, config)
+    swing_id = signal_swing_id(row, session_date)
+    if not regime_passes:
+        level1 = overheat if not state.get("armed", False) and len(overheat) >= required else []
+        level2 = reversal
+        level3 = confirmation if int(state.get("current_level", 0)) >= 2 else []
+        groups = {"level1": level1, "level2": level2, "level3": level3}
+        log_suppressed_signals(state, groups, swing_id, session_date, regime_metrics)
+        state["last_processed_date"] = session_date
+        return alerts
+
     if not state.get("armed", False) and len(overheat) >= required:
         state["armed"] = True
         state["armed_since"] = session_date
         state["armed_signals"] = list(overheat)
         state["current_level"] = max(int(state.get("current_level", 0)), 1)
-        swing_id = signal_swing_id(row, session_date)
         new_overheat = _new_signals(state, overheat, swing_id, 1, session_date)
         if new_overheat:
             alerts.append({"type": "level1", "level": 1, "signals": new_overheat, "date": session_date, "swing_id": swing_id})
 
-    swing_id = signal_swing_id(row, session_date)
-    reversal = reversal_signals(frame, index, bool(state.get("armed")), state.get("armed_since"), config["thresholds"])
     new_reversal = _new_signals(state, reversal, swing_id, 2, session_date)
     if new_reversal:
         state["current_level"] = max(int(state.get("current_level", 0)), 2)
@@ -152,7 +206,6 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict) ->
         state.setdefault("level2_events", []).append(event)
         alerts.append({"type": "level2", "level": 2, "signals": new_reversal, "date": session_date, "swing_id": swing_id})
 
-    confirmation = confirmation_signals(row, config["thresholds"])
     if int(state.get("current_level", 0)) >= 2:
         new_confirmation = _new_signals(state, confirmation, swing_id, 3, session_date)
         if new_confirmation:

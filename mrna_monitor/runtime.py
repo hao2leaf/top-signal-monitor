@@ -13,8 +13,8 @@ import pandas_market_calendars as mcal
 from .indicators import add_indicators, mark_weekly_final_sessions
 from .notifier import NotificationDispatcher
 from .provider import create_provider
-from .signals import evaluate_conditions
-from .state import load_state, process_close, save_state
+from .signals import evaluate_conditions, regime_filter_status
+from .state import load_state, log_suppressed_signals, process_close, save_state
 
 
 LOGGER = logging.getLogger(__name__)
@@ -183,8 +183,14 @@ def _provisional_eval(frame: pd.DataFrame, index: int, state: dict, config: dict
     signals = sorted(set(sum(groups.values(), [])))
     if not signals:
         return None
+    session_date = frame.index[index].date().isoformat()
+    regime_passes, regime_metrics = regime_filter_status(row, config)
+    if not regime_passes:
+        log_suppressed_signals(state, groups, swing_id, session_date, regime_metrics)
+        LOGGER.info("Intraday signals on %s were logged only; parabolic regime filter failed", session_date)
+        return None
     return {
-        "date": frame.index[index].date().isoformat(),
+        "date": session_date,
         "level": level,
         "groups": groups,
         "signals": signals,
@@ -199,6 +205,16 @@ def _reconcile_provisional(state: dict, close_frame: pd.DataFrame, index: int, c
         return set()
     state["provisional"] = [item for item in state.get("provisional", []) if item.get("date") != date_str]
     row = close_frame.iloc[index]
+    regime_passes, regime_metrics = regime_filter_status(row, config)
+    if not regime_passes:
+        groups = {"level1": [], "level2": [], "level3": []}
+        for item in provisional:
+            for group, names in item.get("groups", {}).items():
+                groups.setdefault(group, []).extend(names)
+        swing_id = str(row.get("swing_id") or date_str)
+        log_suppressed_signals(state, groups, swing_id, date_str, regime_metrics)
+        LOGGER.info("Provisional signals on %s were suppressed at close by the regime filter", date_str)
+        return set()
     conditions = evaluate_conditions(close_frame, index, state, config)
     confirmed = set()
     for item in provisional:

@@ -8,6 +8,32 @@ data:
   retry_count: 3
   retry_delay_seconds: 3
   timeout_seconds: 30
+  stooq_symbol: mrna.us
+  # Backtest sources are attempted in order: yfinance, Stooq, then this local CSV.
+  backtest_csv_fallback: data/MRNA.csv
+
+regime_filter:
+  enabled: true
+  min_sma50_premium: 0.30
+  return_lookback_sessions: 60
+  min_return: 0.80
+  high_lookback_sessions: 252
+  max_distance_from_52w_high: 0.15
+
+backtest:
+  warmup_start: "2018-10-01"
+  forward_return_sessions: [5, 10, 20, 60]
+  excursion_horizon_sessions: 60
+  periods:
+    - name: "2020-01 至 2022-06"
+      start: "2020-01-01"
+      end: "2022-06-30"
+    - name: "2022-07 至 2025-06"
+      start: "2022-07-01"
+      end: "2025-06-30"
+    - name: "2025-07 至最新交易日"
+      start: "2025-07-01"
+      end: latest
 
 market:
   calendar: NYSE

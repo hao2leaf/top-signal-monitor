@@ -54,6 +54,11 @@ def add_indicators(frame: pd.DataFrame, config: dict) -> pd.DataFrame:
         result["high{}_prev".format(period)] = result["High"].shift(1).rolling(period, min_periods=period).max()
     return_days = int(settings.get("return_days", 15))
     result["return15"] = result["Close"] / result["Close"].shift(return_days) - 1.0
+    regime_settings = config.get("regime_filter", {})
+    regime_return_days = int(regime_settings.get("return_lookback_sessions", 60))
+    regime_high_days = int(regime_settings.get("high_lookback_sessions", 252))
+    result["return60"] = result["Close"] / result["Close"].shift(regime_return_days) - 1.0
+    result["high52w"] = result["High"].rolling(regime_high_days, min_periods=regime_high_days).max()
     result["close_position"] = (result["Close"] - result["Low"]) / (result["High"] - result["Low"]).replace(0, np.nan)
     result["distance60"] = (result["high60"] - result["Close"]) / result["high60"]
     result["volume_ratio"] = result["Volume"] / result["volume20"]
