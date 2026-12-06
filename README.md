@@ -43,7 +43,7 @@ python -m mrna_monitor.cli --mode close
 | Telegram | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` |
 | Bark | `BARK_KEY` |
 | Server酱 | `SERVERCHAN_SENDKEY` |
-| SMTP 邮件 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_TO`, `SMTP_FROM`, `SMTP_USE_TLS` |
+| SMTP 邮件 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_TO`, `SMTP_FROM`, `SMTP_USE_TLS`, `SMTP_USE_SSL` |
 
 本地 PowerShell 当前会话示例（替换为自己的值）：
 
@@ -53,7 +53,9 @@ $env:TELEGRAM_CHAT_ID = "..."
 python -m mrna_monitor.cli --mode close
 ```
 
-邮件默认端口 587，`SMTP_USE_TLS` 默认为 true；SMTP 用户名可留空，但服务器、收件人和发件人必须配置。若没有可用渠道，程序会在日志中明确标出未送达；若已配置的渠道全部发送失败，运行会报错。
+SMTP 邮件支持 STARTTLS 和 SSL。端口为 465 时默认使用隐式 SSL；其他端口默认使用 STARTTLS（`SMTP_USE_TLS=true`）。也可设置 `SMTP_USE_SSL=true/false` 明确选择 SSL 模式。SMTP 用户名可留空，但服务器、收件人和发件人必须配置。若没有可用渠道，程序会在日志中明确标出未送达；若已配置的渠道全部发送失败，运行会报错。
+
+中山大学毕业生邮箱可按校方参数设置：`SMTP_HOST=smtphz.qiye.163.com`、`SMTP_PORT=465`、`SMTP_USE_SSL=true`、`SMTP_USER` 填完整邮箱地址、`SMTP_PASSWORD` 填网页“设置 → 客户端设置 → 进入设置”中生成的客户端授权密码（不是网页登录密码），`SMTP_FROM` 填同一发件邮箱。`SMTP_TO` 填接收提醒的邮箱地址。GitHub Actions 中将这些名称逐个添加为 Repository secrets；不要把授权密码写进仓库或发到聊天中。
 
 通知包含信号级别、信号代码、价格、距 60 日高点距离、日/周 RSI、量比、相对 SMA10/20/50 位置和失效价位。Level 2 / Level 3 的操作提示按任务中给定的原文生成。内容是用户设定的规则提示，不会自动下单。
 

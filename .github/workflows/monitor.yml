@@ -49,6 +49,7 @@ jobs:
           SMTP_TO: ${{ secrets.SMTP_TO }}
           SMTP_FROM: ${{ secrets.SMTP_FROM }}
           SMTP_USE_TLS: ${{ secrets.SMTP_USE_TLS }}
+          SMTP_USE_SSL: ${{ secrets.SMTP_USE_SSL }}
         run: python -m mrna_monitor.cli --mode auto
 
       - name: Commit monitor state

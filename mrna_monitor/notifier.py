@@ -1,6 +1,7 @@
 import logging
 import os
 import smtplib
+import ssl
 from email.message import EmailMessage
 from typing import List, Tuple
 from urllib.parse import quote
@@ -53,6 +54,12 @@ class NotificationDispatcher:
         if fields["host"] and fields["to"] and fields["from"]:
             fields["port"] = fields["port"] or "587"
             fields["use_tls"] = self._value(smtp, "use_tls_env", "true").lower() not in ("0", "false", "no")
+            ssl_value = self._value(smtp, "use_ssl_env", "").lower()
+            fields["use_ssl"] = (
+                ssl_value not in ("0", "false", "no")
+                if ssl_value
+                else fields["port"] == "465"
+            )
             self.sessions.append(("smtp", fields))
 
     def send(self, title: str, body: str) -> bool:
@@ -105,9 +112,16 @@ class NotificationDispatcher:
         message["From"] = values["from"]
         message["To"] = values["to"]
         message.set_content(body)
-        with smtplib.SMTP(values["host"], int(values["port"]), timeout=20) as server:
-            if values["use_tls"]:
-                server.starttls()
+        if values["use_ssl"]:
+            server_context = smtplib.SMTP_SSL(
+                values["host"], int(values["port"]), timeout=20,
+                context=ssl.create_default_context(),
+            )
+        else:
+            server_context = smtplib.SMTP(values["host"], int(values["port"]), timeout=20)
+        with server_context as server:
+            if values["use_tls"] and not values["use_ssl"]:
+                server.starttls(context=ssl.create_default_context())
             if values["user"]:
                 server.login(values["user"], values["password"])
             server.send_message(message)

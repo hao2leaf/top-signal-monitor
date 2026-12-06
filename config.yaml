@@ -77,6 +77,7 @@ notifications:
     to_env: SMTP_TO
     from_env: SMTP_FROM
     use_tls_env: SMTP_USE_TLS
+    use_ssl_env: SMTP_USE_SSL
 
 state:
   path: state.json
