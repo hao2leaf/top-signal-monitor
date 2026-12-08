@@ -531,6 +531,7 @@ def create_report(
     horizons = [int(value) for value in config.get("backtest", {}).get("forward_return_sessions", [5, 10, 20, 60])]
     excursion_horizon = int(config.get("backtest", {}).get("excursion_horizon_sessions", 60))
     signal_rows = _signal_rows(frame, filtered_events, filtered_statuses, horizons, excursion_horizon)
+    raw_rows = _signal_rows(frame, raw_events, raw_statuses, horizons, excursion_horizon)
     l3_rows = [row for row in signal_rows if row["level"] == 3]
 
     peak_window = frame.loc[(frame.index >= "2021-08-01") & (frame.index <= "2021-08-31")]
@@ -637,6 +638,11 @@ def create_report(
         "",
     ]
     lines += _signal_table(l3_rows, horizons)
+    lines += ["", "## 未过滤信号的复查", "", "### 按等级汇总", ""]
+    lines += _performance_summary(raw_rows)
+    for level in (3, 2):
+        lines += ["", f"### 全部未过滤 L{level} 及后续收益", ""]
+        lines += _signal_table([row for row in raw_rows if row["level"] == level], horizons)
     lines += [
         "",
         "## 2021-01 与 2024-02 附近的 L3 复查",

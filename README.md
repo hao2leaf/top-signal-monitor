@@ -8,8 +8,19 @@ Python 项目按 `config.yaml` 中的确定公式监测 Moderna（MRNA）日线�
 
 ```powershell
 py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+```
+
+如果安装失败，先用 `.\.venv\Scripts\python.exe --version` 检查项目实际使用的 Python。旧的 Python 3.7 无法安装这里要求的 pandas 2.x，即使网络可用也会提示 `No matching distribution found`。
+
+Windows 使用 Clash Verge 时，可以在“设置”查看当前的混合代理端口。假设端口为 7897，可在项目目录执行以下命令。请按实际端口替换，代理参数仅对这次安装生效。
+
+```powershell
+$proxyUrl = 'http://127.0.0.1:7897'
+curl.exe --proxy $proxyUrl --head --max-time 15 https://pypi.org/simple/pandas/
+.\.venv\Scripts\python.exe -m pip install --proxy $proxyUrl --index-url https://pypi.org/simple -r requirements.txt
+.\.venv\Scripts\python.exe -m pip check
 ```
 
 先在仓库根目录执行一次收盘检查，验证行情、配置和通知渠道：
