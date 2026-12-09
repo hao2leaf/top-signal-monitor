@@ -1,12 +1,15 @@
 {
-  "schema_version": 1,
-  "current_level": 0,
   "armed": false,
-  "armed_since": null,
   "armed_signals": [],
+  "armed_since": null,
+  "current_level": 0,
   "fired_signals": {},
-  "level2_events": [],
   "invalidations": [],
+  "last_processed_date": null,
+  "last_run_utc": "2026-12-09T02:09:35.920972+00:00",
+  "level2_events": [],
+  "monitoring_since": "2026-12-08",
   "provisional": [],
-  "last_processed_date": null
+  "schema_version": 1,
+  "signal_log": []
 }
