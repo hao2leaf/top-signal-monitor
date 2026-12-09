@@ -13,6 +13,7 @@ data:
   backtest_csv_fallback: data/MRNA.csv
 
 regime_filter:
+  scope: l2_notifications
   enabled: true
   min_sma50_premium: 0.30
   return_lookback_sessions: 60
@@ -21,6 +22,30 @@ regime_filter:
   max_distance_from_52w_high: 0.15
 
 backtest:
+  study:
+    cluster_gap: 10
+    holds: {L2: [20, 40, 60], L3: [5, 10, 20]}
+    simulations: 1000
+    seed: 20261209
+    volatility_window: 20
+    iv_multiplier: 1.2
+    annual_sessions: 252
+    annual_rate: 0.0
+    options:
+      L2: {days: 60, abs_delta: 0.30}
+      L3: {days: 21, abs_delta: 0.40}
+    train_start: '2020-01-01'
+    train_end: '2022-12-31'
+    test_start: '2024-01-01'
+    phase_window: 60
+    late_min_decline: 0.20
+    late_max_rise: 0.10
+    min_leaf: 2
+    success:
+      win_rate: 0.55
+      payoff_ratio: 1.5
+      max_oos_win_drop: 0.10
+      min_oos_ratio_fraction: 0.80
   warmup_start: "2018-10-01"
   forward_return_sessions: [5, 10, 20, 60]
   excursion_horizon_sessions: 60
@@ -40,15 +65,15 @@ market:
   timezone: America/New_York
 
 schedule:
-  # GitHub cron is UTC. Four entries cover EDT and EST; the script checks
-  # these local windows and skips the other two UTC occurrences.
-  intraday_window_start: "15:10"
-  intraday_window_end: "15:35"
+  # Multiple UTC triggers cover both offsets; validate the intended ET slot.
+  missed_sessions: 2
+  intraday_window_start: "15:00"
+  intraday_window_end: "15:59"
   close_window_start: "16:20"
-  close_window_end: "16:50"
+  close_window_end: "17:10"
 
 indicators:
-  sma_days: [10, 20, 50]
+  sma_days: [10, 20, 50, 200]
   rsi_period: 14
   atr_period: 14
   atr_mean_days: 60
@@ -82,7 +107,7 @@ thresholds:
     t7_close_below_key_level: 0.02
   confirmation:
     sma20_below_sessions: 2
-    drawdown_for_instruction: 0.20
+    min_high60_drawdown: 0.15
   invalidation:
     trading_sessions: 10
 

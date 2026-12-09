@@ -1,6 +1,9 @@
+from copy import deepcopy
 import logging
+import os
 import time
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+from .heartbeat import stamp
 from typing import Optional, Tuple
 try:
     from zoneinfo import ZoneInfo
@@ -13,8 +16,7 @@ import pandas_market_calendars as mcal
 from .indicators import add_indicators, mark_weekly_final_sessions
 from .notifier import NotificationDispatcher
 from .provider import create_provider
-from .signals import evaluate_conditions, regime_filter_status
-from .state import load_state, log_suppressed_signals, process_close, save_state
+from .state import load_state, process_close, save_state
 
 
 LOGGER = logging.getLogger(__name__)
@@ -129,8 +131,8 @@ def _metrics_text(row: pd.Series) -> str:
 def _alert_body(event: dict, row: pd.Series, config: dict, tag: str = "") -> str:
     titles = {
         "level1": "一级：ARMED（过热）",
-        "level2": "二级：反转触发",
-        "level3": "三级：确认",
+        "level2": "L2 中期看跌观察",
+        "level3": "L3 短期反弹观察",
         "invalidation": "信号失效",
     }
     level = event.get("level", 0)
@@ -143,185 +145,131 @@ def _alert_body(event: dict, row: pd.Series, config: dict, tag: str = "") -> str
         lines.append("信号日: {}; 失效价位: 收盘价高于 ${:.2f}; 已过 {} 个交易日".format(
             event.get("signal_date", ""), float(event["signal_high"]), event.get("age_sessions", 0)
         ))
-    elif level >= 2:
+    elif event["type"] == "level2":
         high = float(event.get("signal_high", row["High"]))
         lines.append("失效价位: 收盘价 > ${:.2f}".format(high))
-    if level == 2:
-        lines.append("操作提示: 考虑平掉短期看涨 + 动用第二份看跌预算")
-    if level >= 3:
-        threshold = float(config["thresholds"]["confirmation"]["drawdown_for_instruction"])
-        lines.append(
-            "操作提示: 若相对60日高点回撤已达 {:.0%}，不要追，等反弹到 SMA10 附近再加仓".format(threshold)
-        )
+    lines.append("未验证，仅观察")
     return "\n".join(lines)
 
 
-def _notify_events(dispatcher: NotificationDispatcher, events: list, row: pd.Series, config: dict, tag: str = "") -> None:
-    for event in events:
-        prefix = "MRNA {}".format(event.get("date", ""))
-        if tag:
-            prefix = tag.strip() + " " + prefix
-        dispatcher.send(prefix, _alert_body(event, row, config, tag))
+def _group_events(events):
+    return {e["type"]: e["signals"] for e in events if e["type"].startswith("level")}
 
 
-def _provisional_eval(frame: pd.DataFrame, index: int, state: dict, config: dict) -> Optional[dict]:
-    row = frame.iloc[index]
-    conditions = evaluate_conditions(frame, index, state, config)
-    required = int(config["thresholds"]["overheat"]["required_count"])
-    level1 = conditions["overheat"] if not state.get("armed") and len(conditions["overheat"]) >= required else []
-    if state.get("armed") and conditions["overheat"]:
-        level1 = []
-    level2 = conditions["reversal"]
-    level3 = conditions["confirmation"] if int(state.get("current_level", 0)) >= 2 else []
-    swing_id = str(row.get("swing_id") or frame.index[index].date().isoformat())
-    fired = state.get("fired_signals", {})
-    level1 = [name for name in level1 if fired.get(name, {}).get("swing_id") != swing_id]
-    level2 = [name for name in level2 if fired.get(name, {}).get("swing_id") != swing_id]
-    level3 = [name for name in level3 if fired.get(name, {}).get("swing_id") != swing_id]
-    level = 3 if level3 else (2 if level2 else (1 if level1 else 0))
-    groups = {"level1": level1, "level2": level2, "level3": level3}
-    signals = sorted(set(sum(groups.values(), [])))
-    if not signals:
-        return None
-    session_date = frame.index[index].date().isoformat()
-    regime_passes, regime_metrics = regime_filter_status(row, config)
-    if not regime_passes:
-        log_suppressed_signals(state, groups, swing_id, session_date, regime_metrics)
-        LOGGER.info("Intraday signals on %s were logged only; parabolic regime filter failed", session_date)
-        return None
-    return {
-        "date": session_date,
-        "level": level,
-        "groups": groups,
-        "signals": signals,
-        "signal_high": float(row["High"]),
-    }
-
-
-def _reconcile_provisional(state: dict, close_frame: pd.DataFrame, index: int, config: dict, dispatcher: NotificationDispatcher) -> set:
-    date_str = close_frame.index[index].date().isoformat()
-    provisional = [item for item in state.get("provisional", []) if item.get("date") == date_str]
-    if not provisional:
-        return set()
-    state["provisional"] = [item for item in state.get("provisional", []) if item.get("date") != date_str]
-    row = close_frame.iloc[index]
-    regime_passes, regime_metrics = regime_filter_status(row, config)
-    if not regime_passes:
-        groups = {"level1": [], "level2": [], "level3": []}
-        for item in provisional:
-            for group, names in item.get("groups", {}).items():
-                groups.setdefault(group, []).extend(names)
-        swing_id = str(row.get("swing_id") or date_str)
-        log_suppressed_signals(state, groups, swing_id, date_str, regime_metrics)
-        LOGGER.info("Provisional signals on %s were suppressed at close by the regime filter", date_str)
-        return set()
-    conditions = evaluate_conditions(close_frame, index, state, config)
-    confirmed = set()
-    for item in provisional:
-        confirmed_groups = {}
-        failed_groups = {}
-        for group, names in item["groups"].items():
-            valid = set(names).intersection(conditions["overheat" if group == "level1" else "reversal" if group == "level2" else "confirmation"])
-            if group == "level1" and len(conditions["overheat"]) < int(config["thresholds"]["overheat"]["required_count"]):
-                valid = set()
-            if group == "level3" and int(state.get("current_level", 0)) < 2:
-                valid = set()
-            confirmed_groups[group] = sorted(valid)
-            failed_groups[group] = sorted(set(names) - valid)
-            confirmed.update(valid)
-        for tag, groups in (("【收盘确认】", confirmed_groups), ("【未成立】", failed_groups)):
-            names = sorted(set(sum(groups.values(), [])))
-            if not names:
-                continue
-            highest = 3 if groups["level3"] else (2 if groups["level2"] else 1)
-            event = {
-                "type": "level{}".format(highest), "level": highest,
-                "signals": names, "date": date_str, "signal_high": float(row["High"]),
-            }
-            dispatcher.send("MRNA {} {}".format(tag, date_str), _alert_body(event, row, config, tag))
-    return confirmed
+def check_health(config, state, local_now, dispatcher):
+    """Count finished monitoring days strictly after the most recent success."""
+    today = local_now.date()
+    baseline = state.get("last_success_session") or state.get("last_processed_date")
+    start = date.fromisoformat(baseline) + timedelta(days=1) if baseline else date.fromisoformat(state["monitoring_since"])
+    if start > today or state.get("outage_since") == start.isoformat():
+        return
+    sessions = _market_schedule(config, start, today)
+    # Today is still recoverable until the last configured close window ends.
+    finished = sum(day.date() < today or (local_now.hour, local_now.minute) >
+                   _parse_clock(config["schedule"]["close_window_end"]) for day in sessions.index)
+    if finished >= int(config["schedule"].get("missed_sessions", 2)):
+        body = f"自 {start} 起已有 {finished} 个交易日没有成功检查。请查看 Actions 日志。"
+        if not dispatcher.send("MRNA 监测中断", body):
+            raise RuntimeError("No channel available for outage alert")
+        state["outage_since"] = start.isoformat()
 
 
 def run_monitor(config: dict, requested_mode: str = "auto", now: Optional[datetime] = None) -> str:
-    now = now or datetime.now(ZoneInfo(config["market"].get("timezone", "America/New_York")))
-    local_now = now.astimezone(ZoneInfo(config["market"].get("timezone", "America/New_York")))
-    today = local_now.date()
+    zone = ZoneInfo(config["market"].get("timezone", "America/New_York"))
+    local = (now or datetime.now(zone)).astimezone(zone)
+    today = local.date()
+    path = config["state"]["path"]
+    state = load_state(path)
+    stamp(state, local)
+    save_state(path, state)
     dispatcher = NotificationDispatcher(config)
+    check_health(config, state, local, dispatcher)
+    save_state(path, state)
+    if requested_mode == "health":
+        return "health"
     mode = requested_mode
     if mode == "auto":
-        mode = resolve_scheduled_mode(local_now, config)
-        if mode is None:
-            LOGGER.info("Outside the configured ET monitoring windows; skipping")
-            return "skipped"
+        mode = resolve_scheduled_mode(local, config)
+        cron = os.getenv("MONITOR_CRON")
+        if cron and mode:
+            minutes, utc_hour, *_ = cron.split()
+            expected_hour = 15 if minutes == "0,15,30" else 16
+            slot = local.replace(hour=expected_hour, minute=0)
+            if int(utc_hour) != slot.astimezone(timezone.utc).hour or mode != ("intraday" if expected_hour == 15 else "close"):
+                mode = None
+    if not mode:
+        LOGGER.info("Outside scheduled ET slots")
+        return "skipped"
     if mode not in ("intraday", "close"):
-        raise ValueError("mode must be auto, intraday, or close")
-    session_schedule = _market_schedule(config, today, today)
-    if session_schedule.empty:
-        LOGGER.info("%s is not an NYSE session; skipping", today.isoformat())
+        raise ValueError("Unknown monitor mode")
+    session = _market_schedule(config, today, today)
+    if session.empty or (mode == "close") != (local >= session.iloc[0]["market_close"]):
         return "skipped"
-    market_close = session_schedule.iloc[0]["market_close"]
-    if market_close.tzinfo is None:
-        market_close = market_close.tz_localize("UTC")
-    market_close_local = market_close.tz_convert(ZoneInfo(config["market"].get("timezone", "America/New_York")))
-    if mode == "intraday" and local_now >= market_close_local:
-        LOGGER.info("The NYSE session has already closed; skipping the intraday check")
+    day = today.isoformat()
+    if state.get("last_processed_date") == day:
         return "skipped"
-    if mode == "close" and local_now < market_close_local:
-        LOGGER.info("The NYSE session has not closed yet; skipping the close check")
-        return "skipped"
+    if state.get("delivery_day") != day:
+        state.update(delivery_day=day, delivered=[])
+    def send_once(key, title, body):
+        if key not in state["delivered"]:
+            if not dispatcher.send(title, body):
+                raise RuntimeError("No notification channel configured")
+            state["delivered"].append(key)
+            save_state(path, state)
     try:
         raw = _fetch_frame(config, mode, today)
     except Exception as exc:
-        message = "【数据异常】{} 行情获取失败，重试后仍未成功。{}".format(config["symbol"], str(exc))
-        try:
-            dispatcher.send("MRNA 数据异常", message)
-        finally:
-            raise RuntimeError(message) from exc
+        title = "盘中预判不可用" if mode == "intraday" else "数据异常"
+        send_once("error:" + mode, "MRNA " + title, f"【{title}】{day} 获取行情失败：{exc}")
+        raise
     frame = add_indicators(raw, config)
     schedule = _market_schedule(config, frame.index[0].date(), today + timedelta(days=7))
     frame = mark_weekly_final_sessions(frame, schedule)
-    state_path = config["state"].get("path", "state.json")
-    state = load_state(state_path)
-    index = len(frame) - 1
+    idx = len(frame) - 1
+    # Evaluate on a copy: partial bars never update confirmed history.
+    proposed = deepcopy(state)
+    events = process_close(frame, idx, proposed, config)
+    groups = _group_events(events)
+    previews = [p for p in state["provisional"] if p["date"] == day]
+    previous = {key: {name for p in previews for name in p["groups"].get(key, [])}
+                for key in ("level1", "level2", "level3")}
+    def notify(kind, names, tag, original=None):
+        if not names:
+            return
+        event = dict(original or {}, type=kind, signals=sorted(names), date=day)
+        event.setdefault("level", int(kind[-1]) if kind.startswith("level") else 2)
+        label = {"level2": "L2 中期看跌观察", "level3": "L3 短期反弹观察"}.get(kind, "监测事件")
+        key = "/".join([tag, kind, str(event.get("signal_date", "")), *event["signals"]])
+        send_once(key, f"MRNA {tag}{label} {day}", _alert_body(event, frame.iloc[idx], config, tag))
+    for kind, prior in previous.items():
+        current = set(groups.get(kind, []))
+        if mode == "intraday":
+            notify(kind, current - prior, "【盘中预判】")
+        else:
+            notify(kind, prior & current, "【收盘确认】")
+            notify(kind, prior - current, "【未成立】")
+            notify(kind, current - prior, "【收盘确认】")
     if mode == "intraday":
-        candidate = _provisional_eval(frame, index, state, config)
-        if candidate:
-            existing = next((x for x in state["provisional"] if x.get("date") == candidate["date"]), None)
-            prior_groups = existing.get("groups", {}) if existing else {}
-            delta_groups = {
-                group: sorted(set(names) - set(prior_groups.get(group, [])))
-                for group, names in candidate["groups"].items()
-            }
-            delta_signals = sorted(set(sum(delta_groups.values(), [])))
-            if not delta_signals:
-                LOGGER.info("Same provisional signals already sent for %s", today.isoformat())
-            else:
-                merged = {
-                    **candidate,
-                    "groups": {
-                        group: sorted(set(prior_groups.get(group, [])) | set(candidate["groups"].get(group, [])))
-                        for group in ("level1", "level2", "level3")
-                    },
-                    "signals": sorted(set((existing or {}).get("signals", [])) | set(candidate["signals"])),
-                }
-                state["provisional"] = [x for x in state["provisional"] if x.get("date") != candidate["date"]]
-                state["provisional"].append(merged)
-                delta_level = 3 if delta_groups["level3"] else (2 if delta_groups["level2"] else 1)
-                event = {
-                    "type": "level{}".format(delta_level), "level": delta_level,
-                    "date": candidate["date"], "signals": delta_signals,
-                    "signal_high": candidate["signal_high"],
-                }
-                _notify_events(dispatcher, [event], frame.iloc[index], config, "【盘中预判】")
-        save_state(state_path, state)
-        return "intraday"
-
-    confirmed_provisional = _reconcile_provisional(state, frame, index, config, dispatcher)
-    alerts = process_close(frame, index, state, config)
-    for event in alerts:
-        remaining = [name for name in event.get("signals", []) if name not in confirmed_provisional]
-        if event["type"] == "invalidation" or not event.get("signals") or remaining:
-            event["signals"] = remaining if event.get("signals") else []
-            _notify_events(dispatcher, [event], frame.iloc[index], config)
-    save_state(state_path, state)
-    return "close"
+        # Keep an audit of blocked previews without creating confirmed L2 parents.
+        new_entries = proposed["signal_log"][len(state["signal_log"]):]
+        for item in new_entries:
+            if item["level"] == 2 and item["status"] == "suppressed_by_regime":
+                audit = dict(item, status="provisional_l2_suppressed")
+                if not any(entry.get("date") == day and entry.get("status") == audit["status"]
+                           and entry.get("signal") == item["signal"] and entry.get("swing_id") == item["swing_id"]
+                           for entry in reversed(state["signal_log"])):
+                    state["signal_log"].append(audit)
+        merged = {k: sorted(v | set(groups.get(k, []))) for k, v in previous.items()}
+        if any(merged.values()):
+            state["provisional"] = [{"date": day, "groups": merged}]
+    else:
+        for event in events:
+            if event["type"] == "invalidation":
+                notify("invalidation", event["signals"], "【信号失效】", event)
+        proposed["delivered"] = state["delivered"]
+        state = proposed
+        state["provisional"] = []
+    state["last_success_session"] = day
+    state.pop("outage_since", None)
+    save_state(path, state)
+    return mode

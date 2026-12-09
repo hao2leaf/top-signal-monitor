@@ -4,12 +4,14 @@ import sys
 
 from .config import load_config
 from .runtime import run_monitor
+from .notifier import NotificationDispatcher
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Deterministic MRNA top-signal monitor")
     parser.add_argument("--config", default="config.yaml")
-    parser.add_argument("--mode", choices=("auto", "intraday", "close"), default="auto")
+    parser.add_argument("--mode", choices=("auto", "intraday", "close", "health"), default="auto")
+    parser.add_argument("--test-notify", action="store_true", help="Test configured channels without accessing state")
     parser.add_argument("--log-level", default="INFO")
     args = parser.parse_args(argv)
     logging.basicConfig(
@@ -18,6 +20,9 @@ def main(argv=None):
     )
     try:
         config = load_config(args.config)
+        if args.test_notify:
+            sent = NotificationDispatcher(config).send("MRNA 渠道测试", "这是一条测试消息。未验证，仅观察。", require_all=True)
+            return 0 if sent else 1
         result = run_monitor(config, args.mode)
         logging.getLogger(__name__).info("Monitor result: %s", result)
         return 0

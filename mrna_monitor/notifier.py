@@ -62,7 +62,7 @@ class NotificationDispatcher:
             )
             self.sessions.append(("smtp", fields))
 
-    def send(self, title: str, body: str) -> bool:
+    def send(self, title: str, body: str, *, require_all: bool = False) -> bool:
         if not self.sessions:
             LOGGER.error("No notification provider is configured; alert was not delivered: %s\n%s", title, body)
             return False
@@ -102,6 +102,8 @@ class NotificationDispatcher:
         if successes == 0:
             raise NotificationError("All configured notification providers failed: " + ", ".join(errors))
         if errors:
+            if require_all:
+                raise NotificationError("Notification test failed for " + ", ".join(errors))
             LOGGER.warning("Some notification providers failed: %s", ", ".join(errors))
         return True
 

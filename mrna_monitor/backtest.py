@@ -18,6 +18,7 @@ from .provider import YFinanceProvider, normalize_daily
 from .runtime import _market_schedule, _retry_fetch
 from .signals import regime_filter_status
 from .state import empty_state, process_close
+from .study_report import table, write_study, fmt
 
 
 LOGGER = logging.getLogger(__name__)
@@ -212,9 +213,16 @@ def replay(frame: pd.DataFrame, config: dict, regime_enabled: bool = True):
                 "volume_ratio": _float(row.get("volume_ratio")),
                 "regime": regime_filter_status(row, replay_config)[1],
             })
+    audits = {}
+    for item in state.get("signal_log", []):
+        if item.get("level") == 1 and item["status"] == "triggered":
+            audits.setdefault(item["date"], []).append(item["signal"])
+    if replay_config["regime_filter"].get("scope") == "l2_notifications":
+        events.extend({"level": 1, "type": "level1", "date": d, "signals": names} for d, names in audits.items())
+        events.sort(key=lambda event: (event["date"], event["level"]))
     statuses = {
         (event.get("date"), tuple(event.get("signals", []))): event
-        for event in state.get("level2_events", [])
+        for event in state.get("published_l2", state.get("level2_events", []))
     }
     return events, state, statuses
 
@@ -268,71 +276,6 @@ def _metric_for_event(frame: pd.DataFrame, event: dict, horizons, excursion_hori
         "mae": mae,
         "mfe": mfe,
     }
-
-
-def _signal_rows(frame: pd.DataFrame, events: list, statuses: dict, horizons, excursion_horizon: int) -> list:
-    rows = []
-    for event in events:
-        if event.get("type") not in ("level2", "level3"):
-            continue
-        metric = _metric_for_event(frame, event, horizons, excursion_horizon)
-        for name in event.get("signals", []):
-            rows.append({
-                **event,
-                "parent_signals": list(event.get("signals", [])),
-                "signals": [name],
-                "signal": name,
-                "metrics": metric,
-                "status_text": _status_for_event(event, statuses),
-            })
-    return sorted(rows, key=lambda row: (row["date"], row["level"], row["signal"]))
-
-
-def _pct(value) -> str:
-    return "N/A" if value is None else "{:+.2f}%".format(value)
-
-
-def _signal_table(rows: list, horizons, include_status: bool = True) -> list:
-    columns = ["级别", "信号", "日期", "信号收盘价"]
-    columns += ["{}日收盘收益".format(days) for days in horizons]
-    columns += ["MAE（60日）", "MFE（60日）", "完整后续日数"]
-    if include_status:
-        columns.append("二级失效状态")
-    lines = ["| " + " | ".join(columns) + " |", "|" + "|".join(["---"] * len(columns)) + "|"]
-    for row in rows:
-        values = ["L{}".format(row["level"]), row["signal"], row["date"], "USD {:.2f}".format(row["price"])]
-        values += [_pct(row["metrics"].get(int(days))) for days in horizons]
-        values += [
-            _pct(row["metrics"].get("mae")),
-            _pct(row["metrics"].get("mfe")),
-            str(row["metrics"].get("followup_sessions", 0)),
-        ]
-        if include_status:
-            values.append(row["status_text"])
-        lines.append("| " + " | ".join(values) + " |")
-    if not rows:
-        lines.append("| " + " | ".join(["无"] + ["—"] * (len(columns) - 1)) + " |")
-    return lines
-
-
-def _performance_summary(rows: list) -> list:
-    lines = [
-        "| 级别 | 信号代码数 | 完整60日样本 | 胜率 | MAE中位数 | MFE中位数 |",
-        "|---|---:|---:|---:|---:|---:|",
-    ]
-    for level in (2, 3):
-        subset = [row for row in rows if row["level"] == level]
-        complete = [row for row in subset if row["metrics"].get(60) is not None]
-        wins = sum(1 for row in complete if row["metrics"][60] < 0)
-        win_rate = "{:.1%}".format(wins / len(complete)) if complete else "N/A"
-        maes = [row["metrics"]["mae"] for row in complete if row["metrics"].get("mae") is not None]
-        mfes = [row["metrics"]["mfe"] for row in complete if row["metrics"].get("mfe") is not None]
-        mae_median = "{:.2f}%".format(float(pd.Series(maes).median())) if maes else "N/A"
-        mfe_median = "{:.2f}%".format(float(pd.Series(mfes).median())) if mfes else "N/A"
-        lines.append("| L{} | {} | {} | {} | {} | {} |".format(
-            level, len(subset), len(complete), win_rate, mae_median, mfe_median
-        ))
-    return lines
 
 
 def _period_specs(config: dict, latest: date) -> list:
@@ -419,7 +362,7 @@ def _draw_candles(frame: pd.DataFrame, events: list, suppressed: list, path: Pat
         bottom = min(row["Open"], row["Close"])
         height = max(abs(row["Close"] - row["Open"]), 0.02)
         ax.add_patch(Rectangle((x - width / 2, bottom), width, height, facecolor=color, edgecolor=color, linewidth=0.5))
-    styles = {"level2": ("^", "#ff7f0e", "Filtered L2"), "level3": ("v", "#1f77b4", "Filtered L3")}
+    styles = {"level2": ("^", "#ff7f0e", "L2 bearish watch"), "level3": ("v", "#1f77b4", "L3 rebound watch")}
     for kind, (marker, color, label) in styles.items():
         subset = [event for event in events if event.get("type") == kind and start.isoformat() <= event["date"] <= end.isoformat()]
         if subset:
@@ -456,58 +399,6 @@ def _draw_candles(frame: pd.DataFrame, events: list, suppressed: list, path: Pat
     plt.close(fig)
 
 
-def _focus_case(frame, raw_events, filtered_events, config, month: str, reference_price: float) -> str:
-    month_start = pd.Timestamp(month + "-01")
-    target = month_start + pd.Timedelta(days=14)
-    candidates = [
-        event for event in raw_events
-        if event.get("type") == "level3"
-        and abs((pd.Timestamp(event["date"]) - target).days) <= 45
-        and abs(float(event["price"]) / reference_price - 1.0) <= 0.25
-    ]
-    if not candidates:
-        return "- {}（约 USD {:.0f}）：目标日期前后 45 天内没有价格在参考值 ±25% 的未过滤 L3 事件。".format(month, reference_price)
-    event = sorted(candidates, key=lambda item: (
-        abs(float(item["price"]) / reference_price - 1.0),
-        abs((pd.Timestamp(item["date"]) - target).days),
-    ))[0]
-    row = frame.loc[pd.Timestamp(event["date"])]
-    passes, metrics = regime_filter_status(row, config)
-    matching = [
-        item for item in filtered_events
-        if item.get("type") == "level3"
-        and item.get("date") == event.get("date")
-        and set(item.get("signals", [])).intersection(event.get("signals", []))
-    ]
-    if matching:
-        outcome = "过滤后仍触发"
-    elif not passes:
-        outcome = "regime未通过，过滤后不触发且只记抑制日志"
-    else:
-        outcome = "regime通过，但过滤回放的前置状态或去重条件不成立，未触发L3"
-    codes = ", ".join(event.get("signals", []))
-    rules = "; ".join("{}: {}".format(code, SIGNAL_FORMULAS.get(code, "公式见 config.yaml")) for code in event.get("signals", []))
-    premium = _float(metrics.get("sma50_premium"))
-    return60 = _float(metrics.get("return60"))
-    distance = _float(metrics.get("distance_from_52w_high"))
-    return (
-        "- {}（参考约 USD {:.0f}）：附近未过滤 L3 为 {}，收盘 USD {:.2f}，信号 {}。触发公式：{}。"
-        "regime核验：收盘/SMA50溢价 {}，60日涨幅 {}，距252交易日最高价 {}；增长门槛 {}，高位门槛 {}；{}。"
-    ).format(
-        month, reference_price, event["date"], event["price"], codes, rules,
-        _pct(premium * 100 if premium is not None else None),
-        _pct(return60 * 100 if return60 is not None else None),
-        _pct(distance * 100 if distance is not None else None),
-        "通过" if metrics.get("growth_ok") else "未通过",
-        "通过" if metrics.get("near_52w_high") else "未通过",
-        outcome,
-    )
-
-
-def _recent_signal_rows(rows: list, start: date, end: date) -> list:
-    return [row for row in rows if start.isoformat() <= row["date"] <= end.isoformat()]
-
-
 def create_report(
     frame: pd.DataFrame,
     config: dict,
@@ -526,14 +417,8 @@ def create_report(
     evaluation_frame = frame.loc[frame.index >= pd.Timestamp(evaluation_start)]
     if evaluation_frame.empty:
         raise ValueError("History does not include the configured evaluation periods")
-    raw_events, raw_state, raw_statuses = replay(evaluation_frame, config, regime_enabled=False)
+    raw_events, _, raw_statuses = replay(evaluation_frame, config, regime_enabled=False)
     filtered_events, filtered_state, filtered_statuses = replay(evaluation_frame, config, regime_enabled=True)
-    horizons = [int(value) for value in config.get("backtest", {}).get("forward_return_sessions", [5, 10, 20, 60])]
-    excursion_horizon = int(config.get("backtest", {}).get("excursion_horizon_sessions", 60))
-    signal_rows = _signal_rows(frame, filtered_events, filtered_statuses, horizons, excursion_horizon)
-    raw_rows = _signal_rows(frame, raw_events, raw_statuses, horizons, excursion_horizon)
-    l3_rows = [row for row in signal_rows if row["level"] == 3]
-
     peak_window = frame.loc[(frame.index >= "2021-08-01") & (frame.index <= "2021-08-31")]
     if peak_window.empty:
         peak_date, peak_high = "N/A", None
@@ -573,9 +458,6 @@ def create_report(
         1 for item in filtered_state.get("signal_log", [])
         if item.get("status") == "suppressed_by_regime"
     )
-    recent_start = latest_date - timedelta(days=365)
-    recent_rows = _recent_signal_rows(signal_rows, recent_start, latest_date)
-    recent_l3_rows = [row for row in recent_rows if row["level"] == 3]
     filtered_keys = {
         (event.get("date"), event.get("type"), tuple(event.get("signals", [])))
         for event in filtered_events
@@ -589,91 +471,54 @@ def create_report(
         date(2020, 1, 1), latest_date,
     )
 
-    lines = [
-        "# MRNA 见顶信号回测报告",
-        "",
-        "- 行情范围：{} 至 {}，共 {} 个交易日；最新目标交易日：{}。".format(
-            frame.index[0].date(), latest_date, len(frame), expected_latest or latest_date
-        ),
-        "- 来源：{}；回测下载顺序为 yfinance → Stooq → 本地 CSV。".format(source_note),
-        "- 52周高点使用 252 个交易日内最高价；最新信号仅统计截至最新完整收盘日。",
-        "- Regime 生效条件：收盘价较 SMA50 高至少 {:.0%} 或 60 日涨幅至少 {:.0%}，并且收盘价距滚动 252 日最高价不超过 {:.0%}。".format(
-            float(config.get("regime_filter", {}).get("min_sma50_premium", 0.30)),
-            float(config.get("regime_filter", {}).get("min_return", 0.80)),
-            float(config.get("regime_filter", {}).get("max_distance_from_52w_high", 0.15)),
-        ),
-        "- 不满足 regime 的 O/T/C 原始命中只写入 signal_log，标记 suppressed_by_regime，不推进等级、不通知；本次回测发现 {} 个被抑制的信号命中。".format(suppression_count),
-        "- 未来 N 日收益 = 第 N 个后续交易日收盘价 / 信号收盘价 - 1；不足 N 日时为 N/A。",
-        "- 胜率定义为完整 60 个后续交易日的收盘收益 < 0；未走完 60 日的信号不进入胜率或 MAE/MFE 中位数。",
-        "- 对 L2/L3 看跌信号，MAE = 信号后 60 日内最低价出现之前（含最低价当天）最高价相对信号收盘的最大上行；MFE = 60 日内最低价相对信号收盘的最大下跌幅。",
-        "- 二级失效：信号后 10 个交易日内收盘价高于信号日最高价。失效率只用已失效或已经走完观察期的 L2；仍在观察期内单列。",
-        "- 区间提前/滞后 = L2 日期序号 - 该区间最高日序号；负数为早于区间最高点，正数为晚于最高点。",
-        "",
-        "## 分段统计：regime 过滤前后",
-        "",
-    ]
+    lines = write_study(frame, filtered_events, config)
+    lines += ["## 各段实际使用的日线来源", ""]
+    coverage = []
+    for period in periods:
+        sample = frame.loc[str(period["start"]):str(period["end"])]
+        coverage.append([period["name"], sample.index.min().date() if len(sample) else "—",
+                         sample.index.max().date() if len(sample) else "—", len(sample),
+                         source_note if len(sample) else "无数据"])
+    lines += table(["区间", "实际首日", "实际末日", "交易日数", "实际来源"], coverage)
+    lines += [f"行情热身自 {frame.index[0].date()}，最新完成交易日 {latest_date}。", "",
+              "## 分段过滤对照（未分簇）", "",
+              "L1 为内部 ARMED 记录。两次回放只切换 L2 推送过滤，L3 使用相同内部前提和回撤门槛。", ""]
     lines += comparison
-    lines += [
-        "",
-        "## 分段总体说明",
-        "",
-        "- 2020-01 至 2022-06：{}".format(peak_comparison),
-        "- 所有区间按日期连续回放；首次状态从 2020-01-01 初始化，指标使用之前的历史数据热身。",
-        "",
-        "## 按等级汇总（regime过滤后）",
-        "",
-    ]
-    lines += _performance_summary(signal_rows)
-    lines += [
-        "",
-        "## 每一个 L2/L3 信号的收益与波动",
-        "",
-        "MAE/MFE 按信号后完整 60 个交易日计算；最新尚不足 60 日的行保留已具备的收益，波动值为 N/A。",
-        "",
-    ]
-    lines += _signal_table(signal_rows, horizons)
-    lines += [
-        "",
-        "## 全部三级信号及之后 60 日走势（regime过滤后）",
-        "",
-    ]
-    lines += _signal_table(l3_rows, horizons)
-    lines += ["", "## 未过滤信号的复查", "", "### 按等级汇总", ""]
-    lines += _performance_summary(raw_rows)
-    for level in (3, 2):
-        lines += ["", f"### 全部未过滤 L{level} 及后续收益", ""]
-        lines += _signal_table([row for row in raw_rows if row["level"] == level], horizons)
-    lines += [
-        "",
-        "## 2021-01 与 2024-02 附近的 L3 复查",
-        "",
-        "按未过滤 L3 中距目标月份中心 45 日以内、且收盘价在参考价 ±25% 的事件选取最接近参考价者；公式以信号代码对应规则为准。",
-        "",
-        _focus_case(frame, raw_events, filtered_events, config, "2021-01", 105.0),
-        "",
-        _focus_case(frame, raw_events, filtered_events, config, "2024-02", 100.0),
-        "",
-        "## 最近 12 个月（regime过滤后）",
-        "",
-        "窗口：{} 至 {}。".format(recent_start, latest_date),
-        "",
-    ]
-    lines += _signal_table(recent_rows, horizons)
-    lines += [
-        "",
-        "## 图表",
-        "",
-        "![MRNA 日线 K 线、有效信号及 regime 抑制候选]({})".format(Path(chart_path).name),
-        "",
-        "橙色上三角为有效 L2，蓝色下三角为有效 L3，灰色叉号为未通过 regime 的原始候选。",
-        "",
-        "## 解释边界",
-        "",
-        "所有指标均按逐日可得数据回放；结果不含滑点、佣金、盘中成交差异或期权损益。信号统计是历史规则评估，不代表未来表现。",
-    ]
+    lines += ["", peak_comparison, "", "## 逐日事件明细（未分簇）", "",
+              "日期、代码与正股远期收益供核查。各等级的方向性收益、MAE/MFE 与期权结果以簇首明细为准。", ""]
+    horizons = config["backtest"]["forward_return_sessions"]
+    for level in (2, 3):
+        details = []
+        for event in filtered_events:
+            if event["level"] != level:
+                continue
+            outcome = _metric_for_event(frame, event, horizons, 60)
+            details.append([event["date"], ",".join(event["signals"]), fmt(event["price"]),
+                            *[fmt(outcome[n] / 100, True) if outcome[n] is not None else "—" for n in horizons],
+                            _status_for_event(event, filtered_statuses) if level == 2 else "—"])
+        lines += [f"### L{level}", ""]
+        lines += table(["日期", "代码", "收盘价", *[f"{n}日标的收益" for n in horizons], "L2失效状态"], details)
+    lines += ["## 最近 12 个月的观察事件", ""]
+    recent = _events_in_period(filtered_events, latest_date - timedelta(days=365), latest_date)
+    lines += table(["日期", "等级", "代码", "收盘价"],
+                   [[e["date"], f"L{e['level']}", ",".join(e["signals"]), fmt(e["price"])]
+                    for e in recent if e["level"] in (2, 3)])
+    lines += ["## 历史 L3 复查", ""]
+    for month, target in [("2021-01", 105), ("2024-02", 100)]:
+        day = pd.Timestamp(month + "-15")
+        candidates = [e for e in filtered_events if e["level"] == 3 and
+                      abs((pd.Timestamp(e["date"]) - day).days) <= 45 and abs(e["price"] / target - 1) <= .25]
+        if not candidates:
+            lines += [f"- {month}（约 USD {target}）：前后 45 天、参考价 ±25% 内没有符合新版条件的 L3。"]
+            continue
+        e = min(candidates, key=lambda e: abs(e["price"] - target))
+        rules = "、".join(SIGNAL_FORMULAS[c] for c in e["signals"])
+        lines += [f"- {month}（约 USD {target}）：邻近事件 {e['date']}，USD {e['price']:.2f}。"
+                  f"内部已有 L2，离 60 日高点 {e['distance60']:.1%}，触发 {rules}。"]
+    lines += ["", "## K 线与观察点", "", f"![MRNA 日线]({Path(chart_path).name})", ""]
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    output.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
     return {
         "latest_session": latest_date.isoformat(),
         "raw_level2_events": sum(1 for event in raw_events if event.get("type") == "level2"),
@@ -705,7 +550,7 @@ def main(argv=None):
     )
     frame, source_note, expected = fetch_history(config, start, end, args.input_csv)
     if args.source_note:
-        source_note = args.source_note
+        source_note += "（备注：{}）".format(args.source_note)
     frame = frame.loc[(frame.index >= pd.Timestamp(start)) & (frame.index <= pd.Timestamp(expected))]
     if frame.empty:
         raise RuntimeError("No history remains after applying the requested date range")
