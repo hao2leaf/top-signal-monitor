@@ -1,0 +1,39 @@
+{
+  "iv": 1.2,
+  "pricing": {
+    "grid": {
+      "bear_short_delta": 0.15,
+      "bull_short_otm": 0.3
+    },
+    "slip_fraction": 0.05,
+    "slip_min": 0.1
+  },
+  "rate": 0.0,
+  "rules": {
+    "L2": {
+      "delta": 0.4,
+      "dte": 60,
+      "hold": 20,
+      "kind": "put",
+      "sl": "loss50",
+      "tp": "tp100"
+    },
+    "L3_slope_off": {
+      "delta": 0.5,
+      "dte": 21,
+      "hold": 20,
+      "kind": "bull",
+      "sl": "none",
+      "tp": "half_trail"
+    },
+    "L3_slope_on": {
+      "delta": 0.5,
+      "dte": 21,
+      "hold": 20,
+      "kind": "bull",
+      "sl": "none",
+      "tp": "tp50"
+    }
+  },
+  "train_end": "2022-12-31"
+}

@@ -19,6 +19,8 @@ from .runtime import _market_schedule, _retry_fetch
 from .signals import regime_filter_status
 from .state import empty_state, process_close
 from .study_report import table, write_study, fmt
+from .path_report import make_path_report
+from .path_options import add_path_features
 
 
 LOGGER = logging.getLogger(__name__)
@@ -412,6 +414,9 @@ def create_report(
     latest_date = frame.index[-1].date()
     if expected_latest and latest_date != expected_latest:
         raise RuntimeError("Report data ends at {}, expected latest session {}".format(latest_date, expected_latest))
+    config = deepcopy(config)
+    config["path_study"]["historical"] = True
+    frame = add_path_features(frame, config)
     periods = _period_specs(config, latest_date)
     evaluation_start = min((period["start"] for period in periods), default=date(2020, 1, 1))
     evaluation_frame = frame.loc[frame.index >= pd.Timestamp(evaluation_start)]
@@ -419,6 +424,12 @@ def create_report(
         raise ValueError("History does not include the configured evaluation periods")
     raw_events, _, raw_statuses = replay(evaluation_frame, config, regime_enabled=False)
     filtered_events, filtered_state, filtered_statuses = replay(evaluation_frame, config, regime_enabled=True)
+    other_config = deepcopy(config)
+    slope = config["path_study"]["require_positive_slope"]
+    other_config["path_study"]["require_positive_slope"] = not slope
+    other_events, _, _ = replay(evaluation_frame, other_config)
+    variants = {"L2": filtered_events, "L3_slope_off": other_events if slope else filtered_events,
+                "L3_slope_on": filtered_events if slope else other_events}
     peak_window = frame.loc[(frame.index >= "2021-08-01") & (frame.index <= "2021-08-31")]
     if peak_window.empty:
         peak_date, peak_high = "N/A", None
@@ -449,7 +460,9 @@ def create_report(
             delta_sessions, delta_calendar, delta_price, delta_price / peak_high,
         )
     else:
-        peak_comparison = "没有找到峰值之后已走完 10 个交易日且未失效的 L2，或 2021 年 8 月峰值数据不完整。"
+        peak_comparison = ("该回放区间没有 2021 年 8 月行情。" if peak_high is None else
+                           f"2021 年 8 月峰值为 {peak_date}（USD {peak_high:.2f}）。从峰值日至 "
+                           f"{min(historical_end, latest_date)}，已完成失效观察且仍有效的 L2 为 0 次。")
 
     comparison = _comparison_table(
         frame, raw_events, raw_statuses, filtered_events, filtered_statuses, periods
@@ -471,7 +484,8 @@ def create_report(
         date(2020, 1, 1), latest_date,
     )
 
-    lines = write_study(frame, filtered_events, config)
+    lines = make_path_report(frame, variants, config, Path(output_path).parent)
+    lines += write_study(frame, filtered_events, config)
     lines += ["## 各段实际使用的日线来源", ""]
     coverage = []
     for period in periods:

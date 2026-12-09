@@ -131,24 +131,31 @@ def _metrics_text(row: pd.Series) -> str:
 def _alert_body(event: dict, row: pd.Series, config: dict, tag: str = "") -> str:
     titles = {
         "level1": "一级：ARMED（过热）",
-        "level2": "L2 中期看跌观察",
-        "level3": "L3 短期反弹观察",
+        "level2": "止盈/减仓提醒",
+        "level3": "上升趋势回调买点",
         "invalidation": "信号失效",
     }
     level = event.get("level", 0)
     names = event.get("signals", [])
-    lines = ["{} {}".format(tag, titles.get(event["type"], "监测事件")).strip(),
+    lines = ["{} {}".format(tag, event.get("label", titles.get(event["type"], "监测事件"))).strip(),
              "日期: {}".format(event.get("date", "")),
              "信号: {}".format(", ".join(names) if names else "无"),
              _metrics_text(row)]
-    if event["type"] == "invalidation":
+    if event["type"] == "l3_exit":
+        lines.append(f"{event['breach_day']} 收盘跌破 {event['signal_date']} 信号日最低价 ${event['signal_low']:.2f}。")
+    elif event["type"] == "invalidation":
         lines.append("信号日: {}; 失效价位: 收盘价高于 ${:.2f}; 已过 {} 个交易日".format(
             event.get("signal_date", ""), float(event["signal_high"]), event.get("age_sessions", 0)
         ))
     elif event["type"] == "level2":
         high = float(event.get("signal_high", row["High"]))
         lines.append("失效价位: 收盘价 > ${:.2f}".format(high))
+    elif event["type"] == "level3" and tag != "【未成立】":
+        low = float(row["Low"])
+        lines.append(f"信号日最低价 ${low:.2f}，后续收盘低于该价时提醒「离场」。")
     lines.append("未验证，仅观察")
+    if event.get("earnings"):
+        lines.append(event["earnings"])
     return "\n".join(lines)
 
 
@@ -225,43 +232,80 @@ def run_monitor(config: dict, requested_mode: str = "auto", now: Optional[dateti
     frame = add_indicators(raw, config)
     schedule = _market_schedule(config, frame.index[0].date(), today + timedelta(days=7))
     frame = mark_weekly_final_sessions(frame, schedule)
+    path_cfg = config.get("path_study", {})
+    modern = bool(path_cfg and day >= path_cfg["effective_from"])
+    if modern:
+        from .path_options import add_path_features
+        from .paper import mark_positions, prepare_entry
+        frame = add_path_features(frame, config)
     idx = len(frame) - 1
     # Evaluate on a copy: partial bars never update confirmed history.
     proposed = deepcopy(state)
+    try:
+        low_exits = mark_positions(proposed, frame) if modern and mode == "close" else []
+    except ValueError as exc:
+        send_once("paper-data:" + mode, "MRNA 数据异常", f"【数据异常】{day} 模拟盘估值失败：{exc}")
+        raise
     events = process_close(frame, idx, proposed, config)
     groups = _group_events(events)
+    preview_ticket = None
+    if modern and groups.get("level3"):
+        if not prepare_entry(proposed, frame, groups["level3"], config):
+            proposed["signal_log"].append(dict(date=day, level=3, signals=groups["level3"], status=proposed["paper_last_skip"]))
+            del groups["level3"]
+        elif mode == "intraday":
+            preview_ticket = dict(proposed["paper_l3"][-1], status="pending_close")
     previews = [p for p in state["provisional"] if p["date"] == day]
     previous = {key: {name for p in previews for name in p["groups"].get(key, [])}
                 for key in ("level1", "level2", "level3")}
+    earnings = None
     def notify(kind, names, tag, original=None):
+        nonlocal earnings
         if not names:
             return
         event = dict(original or {}, type=kind, signals=sorted(names), date=day)
         event.setdefault("level", int(kind[-1]) if kind.startswith("level") else 2)
         label = {"level2": "L2 中期看跌观察", "level3": "L3 短期反弹观察"}.get(kind, "监测事件")
+        if modern:
+            from .earnings import upcoming_text
+            if earnings is None:
+                earnings = upcoming_text(config["symbol"], day, path_cfg["earnings_window_days"])
+            label = {"level2": "止盈/减仓提醒", "level3": "上升趋势回调买点",
+                     "l3_exit": "离场", "invalidation": "L2 信号失效"}.get(kind, label)
+            event.update(label=label, earnings=earnings)
         key = "/".join([tag, kind, str(event.get("signal_date", "")), *event["signals"]])
         send_once(key, f"MRNA {tag}{label} {day}", _alert_body(event, frame.iloc[idx], config, tag))
+    for event in low_exits:
+        notify("l3_exit", event["signals"], "【收盘确认】", event)
     for kind, prior in previous.items():
         current = set(groups.get(kind, []))
         if mode == "intraday":
             notify(kind, current - prior, "【盘中预判】")
         else:
-            notify(kind, prior & current, "【收盘确认】")
+            if modern:
+                notify(kind, current, "【收盘确认】")
+            else:
+                notify(kind, prior & current, "【收盘确认】")
             notify(kind, prior - current, "【未成立】")
-            notify(kind, current - prior, "【收盘确认】")
+            if not modern:
+                notify(kind, current - prior, "【收盘确认】")
     if mode == "intraday":
         # Keep an audit of blocked previews without creating confirmed L2 parents.
         new_entries = proposed["signal_log"][len(state["signal_log"]):]
+        preview_status = {"suppressed_by_regime": "provisional_l2_suppressed",
+                          "blocked_by_sma200": "provisional_l3_blocked_by_sma200",
+                          "cluster_position_open": "provisional_cluster_position_open",
+                          "specified_spread_unavailable": "provisional_spread_unavailable"}
         for item in new_entries:
-            if item["level"] == 2 and item["status"] == "suppressed_by_regime":
-                audit = dict(item, status="provisional_l2_suppressed")
-                if not any(entry.get("date") == day and entry.get("status") == audit["status"]
-                           and entry.get("signal") == item["signal"] and entry.get("swing_id") == item["swing_id"]
-                           for entry in reversed(state["signal_log"])):
+            if item["status"] in preview_status:
+                audit = dict(item, status=preview_status[item["status"]])
+                if not any(all(entry.get(k) == audit.get(k) for k in
+                               ("date", "status", "signal", "signals", "swing_id")) for entry in state["signal_log"]):
                     state["signal_log"].append(audit)
         merged = {k: sorted(v | set(groups.get(k, []))) for k, v in previous.items()}
         if any(merged.values()):
-            state["provisional"] = [{"date": day, "groups": merged}]
+            ticket = preview_ticket or next((p["paper_ticket"] for p in previews if p.get("paper_ticket")), None)
+            state["provisional"] = [{"date": day, "groups": merged, "paper_ticket": ticket}]
     else:
         for event in events:
             if event["type"] == "invalidation":
@@ -269,6 +313,10 @@ def run_monitor(config: dict, requested_mode: str = "auto", now: Optional[dateti
         proposed["delivered"] = state["delivered"]
         state = proposed
         state["provisional"] = []
+        if modern:
+            from pathlib import Path
+            from .paper import save_paper_report
+            save_paper_report(state, Path(config["reports"]["directory"]) / "paper.md")
     state["last_success_session"] = day
     state.pop("outage_since", None)
     save_state(path, state)

@@ -3,6 +3,7 @@ numpy>=1.26,<3.0
 scipy>=1.10,<2
 PyYAML>=6.0,<7.0
 yfinance[repair]>=0.2.54,<1.0
+lxml>=5,<8
 pandas-market-calendars>=4.4,<6.0
 matplotlib>=3.8,<4.0
 requests>=2.31,<3.0

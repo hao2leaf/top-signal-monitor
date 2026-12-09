@@ -24,7 +24,7 @@ jobs:
         run: python -m pip install -r requirements.txt
 
       - name: Remove previously generated report files
-        run: rm -f reports/backtest_report.md reports/mrna_backtest.png
+        run: rm -f reports/backtest_report.md reports/mrna_backtest.png reports/path_heatmaps.pdf reports/path_grid.csv reports/path_trades.csv.gz reports/trained_paths.json reports/paper.md
 
       - name: Run unit tests
         run: python -m pytest -q
@@ -33,11 +33,16 @@ jobs:
         run: python -m mrna_monitor.backtest
 
       - name: Upload report and chart
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mrna-backtest-report
           path: |
             reports/backtest_report.md
             reports/mrna_backtest.png
+            reports/path_heatmaps.pdf
+            reports/path_grid.csv
+            reports/path_trades.csv.gz
+            reports/trained_paths.json
+            reports/paper.md
+            reports/MRNA_earnings.csv
           if-no-files-found: warn

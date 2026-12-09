@@ -21,6 +21,34 @@ regime_filter:
   high_lookback_sessions: 252
   max_distance_from_52w_high: 0.15
 
+path_study:
+  effective_from: '2026-12-09'
+  require_positive_slope: false
+  model_file: reports/trained_paths.json
+  earnings_window_days: 45
+  fixed_events: ['2020-05-18', '2020-11-16', '2020-11-30', '2020-12-18', '2026-08-19']
+  additional_events: []
+  verified_earnings_csv: data/MRNA_earnings.csv
+  # Optional verified quarterly release dates if Yahoo history is incomplete.
+  earnings_overrides: []
+  grid:
+    call_days: [21, 45, 60, 90]
+    call_delta: [0.30, 0.40, 0.50]
+    put_days: [60, 90]
+    put_delta: [0.30, 0.40]
+    bear_short_delta: 0.15
+    bull_short_otm: 0.30
+    take_profit: [tp50, tp100, half_trail]
+    stop_loss: [loss50, signal_low, none]
+    hold_sessions: [10, 20, 30]
+    iv_factors: [1.0, 1.2, 1.5]
+  primary_iv: 1.2
+  slip_fraction: 0.05
+  slip_min: 0.10
+  # One step in DTE, delta or time stop; other parameters unchanged.
+  neighbor_tolerance: {win_rate: 0.10, payoff_ratio: 0.50, ev: 0.15}
+  success: {min_ev_exclusive: 0.0, min_oos_win: 0.40, min_oos_ratio: 2.0, min_clean_ev_exclusive: 0.0}
+
 backtest:
   study:
     cluster_gap: 10
@@ -37,15 +65,6 @@ backtest:
     train_start: '2020-01-01'
     train_end: '2022-12-31'
     test_start: '2024-01-01'
-    phase_window: 60
-    late_min_decline: 0.20
-    late_max_rise: 0.10
-    min_leaf: 2
-    success:
-      win_rate: 0.55
-      payoff_ratio: 1.5
-      max_oos_win_drop: 0.10
-      min_oos_ratio_fraction: 0.80
   warmup_start: "2018-10-01"
   forward_return_sessions: [5, 10, 20, 60]
   excursion_horizon_sessions: 60

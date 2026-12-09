@@ -24,6 +24,7 @@ def empty_state() -> dict:
         "level2_events": [],
         "invalidations": [],
         "provisional": [],
+        "paper_l3": [],
         "last_processed_date": None,
     }
 
@@ -230,6 +231,13 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict) ->
 
     depth_ok = not split or row.get("distance60", float("nan")) >= confirmation_cfg.get("min_high60_drawdown", 0.15)
     if int(state.get("current_level", 0)) >= 2 and depth_ok:
+        path_cfg = config.get("path_study", {})
+        if confirmation and path_cfg and (path_cfg.get("historical") or session_date >= path_cfg["effective_from"]):
+            from .path_options import trend_ok
+            if not trend_ok(row, path_cfg["require_positive_slope"]):
+                state["signal_log"].append(dict(date=session_date, level=3, signals=list(confirmation),
+                                                status="blocked_by_sma200", swing_id=swing_id))
+                confirmation = []
         new_confirmation = _new_signals(state, confirmation, swing_id, 3, session_date)
         if new_confirmation:
             state["current_level"] = 3

@@ -64,26 +64,13 @@ def build_trades(frame, events, cfg):
     iv_series = (np.log(frame.Close).diff().rolling(cfg["volatility_window"]).std()
                  * np.sqrt(cfg["annual_sessions"]) * cfg["iv_multiplier"])
     groups = market_groups(frame)
-    l3_dates = pd.DatetimeIndex(sorted(e["date"] for e in events if e["level"] == 3))
     trades, holds = [], []
     for cluster in clusters:
         i, level = cluster["i"], cluster["level"]
-        day = frame.index[i]
         row = frame.iloc[i]
         sign = -1 if level == "L2" else 1
         opt = option_trade(frame, i, level, iv_series.iat[i], cfg)
-        phase_n = cfg["phase_window"]
-        future = frame.iloc[i + 1:i + phase_n + 1]
-        prev = l3_dates.searchsorted(day) - 1
-        trade = dict(**cluster, **opt, group=groups[i], spot=row.Close,
-                     sma50_dev=row.Close / row.sma50 - 1, sma200_dev=row.Close / row.sma200 - 1,
-                     return60=row.return60, rsi=row.rsi14, volume=row.volume_ratio,
-                     prior_l3=int(prev >= 0 and l3_dates[prev] >= frame.index[max(i - phase_n, 0)]),
-                     label=np.nan, label_date=pd.NaT)
-        if len(future) == phase_n and level == "L2":
-            trade.update(label=int(future.Low.min() <= row.Close * (1 - cfg["late_min_decline"])
-                                   and future.High.max() <= row.Close * (1 + cfg["late_max_rise"])),
-                         label_date=future.index[-1])
+        trade = dict(**cluster, **opt, group=groups[i], spot=row.Close)
         trades.append(trade)
         for n in cfg["holds"][level]:
             h = dict(**cluster, group=groups[i], n=n, ret=np.nan, directional=np.nan,
@@ -134,38 +121,6 @@ def matched_percentiles(frame, rows, returns, field, draws, rng):
         tied = np.isclose(samples, value, atol=1e-12, rtol=0)
         return ((samples < value) & ~tied).mean() + tied.mean() / 2
     return percentile(wins, (actual > 0).sum()), percentile(means, actual.sum())
-
-
-FEATURES = ["sma50_dev", "sma200_dev", "return60", "rsi", "volume", "prior_l3"]
-
-
-def fit_phase_rule(training, min_leaf):
-    """Single split, chosen only on matured training labels; deterministic ties."""
-    best, score = None, 0.5
-    for feature in FEATURES:
-        data = [(r[feature], int(r["label"])) for r in training if np.isfinite(r[feature])]
-        if not data:
-            continue
-        x, y = np.array(data).T
-        if len(np.unique(y)) < 2:
-            continue
-        unique = np.unique(x)
-        for cut in (unique[:-1] + unique[1:]) / 2:
-            side = x >= cut
-            if min(side.sum(), (~side).sum()) < min_leaf:
-                continue
-            for high in (True, False):
-                prediction = side == high
-                accuracy = (prediction[y == 1].mean() + (~prediction[y == 0]).mean()) / 2
-                if accuracy > score:
-                    best, score = (feature, cut, high), accuracy
-    return best
-
-
-def phase_prediction(row, rule):
-    if not rule or not np.isfinite(row[rule[0]]):
-        return "未分类"
-    return "后期" if (row[rule[0]] >= rule[1]) == rule[2] else "中段"
 
 
 def option_stats(rows, field="roi"):
