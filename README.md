@@ -2,6 +2,8 @@
 
 Python 项目按 `config.yaml` 中的确定公式监测 Moderna（MRNA）日线和周线行情。盘中任务发出临时预判；收盘任务回看当天的盘中预判，发送收盘确认或未成立，再更新 `state.json`。程序不做自然语言判定。
 
+本期使用 R1a，每轮最多换入一次。候选日、首仓、补仓、盈亏剔除和匹配对照可在[逐笔报告](R1a回测/回测与逐笔交易.md)查看。[可平移 K 线](R1a回测/K线回测.html) · [批量复算流程](R1a回测流程.md) · [冻结交接](BASELINE_HANDOFF.md)
+
 ## 环境与安装
 
 需要 Python 3.10 或更新版本。Windows PowerShell 示例：
@@ -98,6 +100,10 @@ SMTP 邮件支持 STARTTLS 和 SSL。端口为 465 时默认使用隐式 SSL；�
 `mrna_monitor/provider.py` 定义 `MarketDataProvider` 接口，需实现 `fetch_daily(symbol, start, end)` 和 `fetch_intraday(symbol, session_date)`，返回 OHLCV 的 pandas DataFrame / Series。新增 Polygon、Alpaca 或 Tiingo adapter 后，在 `create_provider()` 注册名称，并在 `config.yaml` 的 `data.provider` 选择。
 
 ## 回测与报告
+
+现行回测在收盘严格低于 SMA200 时清除内部 L2/L3 资格。每个获准的首仓在成交满一周后补一张，补仓后的第 4 个交易日收盘恢复换入资格。每轮可接受一次新信号，下一开盘先平仍在的旧首仓，再开新首仓。换入仓也满一周补一张，原补仓独立退出。换入后须等全轮平仓再开下一轮。止盈按收盘触发、下一交易日开盘卖出。
+
+复算 MRNA 快照可执行 `python -m mrna_monitor.batch_r1a --symbols MRNA --us-end 2026-12-09`。每笔日期、净盈亏、5/10/15 日择时和逐笔剔除见[本期报告](R1a回测/回测与逐笔交易.md)。历史研究对照见[冻结索引](BASELINE_HANDOFF.md)。
 
 L2 回测分别统计全部触发与通过参考筛选的子集。实盘邮件覆盖全部新触发。
 

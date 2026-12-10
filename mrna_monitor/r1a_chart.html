@@ -1,0 +1,65 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>@@TITLE@@ · R1a 日 K 线</title>
+<style>*{box-sizing:border-box}body{font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#172c32;margin:0;background:#fafbf9}main{max-width:1570px;margin:auto;padding:18px 3vw}h1{font-size:clamp(22px,2.1vw,32px);margin:0}p{margin:.32rem 0;color:#465d60}nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 5px}button,select,input{font:inherit;color:#203c40;border:1px solid #aebdbb;border-radius:5px;padding:5px 9px;background:white}button{cursor:pointer}button:hover{background:#e4eeea}a{color:#175b71}#chart{height:clamp(480px,72vh,880px);background:white}#detail{font-variant-numeric:tabular-nums;border-top:1px solid #c7d1cb;padding:10px 0;color:#1c393a}.modebar{z-index:2!important}</style>
+<main><h1>@@TITLE@@ · R1a 日 K 线</h1><p id="range"></p>
+<nav aria-label="图表操作"><button id="prev" title="向前移动半屏">← 前移</button><button id="next" title="向后移动半屏">后移 →</button><button data-span="60">60 日</button><button data-span="250">250 日</button><button data-span="0">全样本</button><label>信号 <select id="signals"><option value="">选择日期</option></select></label><label>跳至 <input id="day" type="date"></label><a href="回测与逐笔交易.md">逐笔与统计</a></nav>
+<div id="chart"></div><p id="detail" aria-live="polite">拖动图面平移，滚轮缩放，双击复位。点击标记可查看信号或成交。</p></main>
+<script>@@PLOTLY@@</script><script type="application/json" id="bars">@@DATA@@</script>
+<script>
+const d=JSON.parse(document.getElementById("bars").textContent), graph=document.getElementById("chart"), n=d.date.length;
+const idx=d.date.map((_,i)=>i), byDate=new Map(d.date.map((v,i)=>[v,i])), select=document.getElementById("signals");
+const fmt=n=>Number(n).toLocaleString("zh-CN",{maximumFractionDigits:2}),detail=document.getElementById("detail");
+document.getElementById("range").textContent=d.date[0]+" 至 "+d.date[n-1]+"　·　"+n+" 个交易日　·　"+d.currency;
+const bundle=new Map();
+for(const s of d.signals){
+ const key=s.level===2?"L2":(s.decision?"L3 · "+s.decision:"L3");
+ const text=s.date+"　"+key+"　"+s.codes+"　收盘 "+fmt(s.close)+(s.level===2?(s.screen?"　L2 通知筛选通过":"　L2 通知筛选未通过"):"　同簇首日 "+s.cluster)+(s.why?"　"+s.why:"");
+ if(!bundle.has(key))bundle.set(key,[]);bundle.get(key).push([s.pos,s.level===2?s.high:s.low,text]);select.add(new Option(s.date+"　"+key+"　"+s.codes,s.pos));
+}
+for(const s of d.fills){
+ const pos=byDate.get(s.date);if(pos===undefined)continue;
+ if(!bundle.has(s.side))bundle.set(s.side,[]);bundle.get(s.side).push([pos,d.open[pos],s.date+"　"+s.side+"　"+s.text]);
+}
+const traces=[{type:"candlestick",x:idx,open:d.open,high:d.high,low:d.low,close:d.close,name:"日 K",text:d.date,
+ increasing:{line:{color:"#06735f"}},decreasing:{line:{color:"#be443a"}},whiskerwidth:.32},
+ ...[["SMA20",d.ma20,"#8f6507"],["SMA200",d.ma200,"#674b88"]].map(([name,y,color])=>({type:"scatter",mode:"lines",x:idx,y,name,line:{color,width:1.25},text:d.date,hovertemplate:"%{text} "+name+" %{y:.2f}<extra></extra>"})),
+ {type:"bar",x:idx,y:d.volume,yaxis:"y2",name:"成交量",marker:{color:d.close.map((p,i)=>p>=d.open[i]?"#91bdb0":"#ddb0a8")},text:d.date,hovertemplate:"%{text}　成交量 %{y:,}<extra></extra>"}];
+for(const [name,v] of bundle){
+ const top=name==="L2",buy=name==="期权买入",sell=name==="期权卖出",skip=name.includes("跳过");
+ traces.push({type:"scatter",mode:"markers",x:v.map(k=>k[0]),y:v.map(k=>k[1]),text:v.map(k=>k[2]),name,
+ marker:{symbol:top?"triangle-down":buy?"circle-open":sell?"x":skip?"triangle-up-open":"triangle-up",size:buy||sell?8:12,color:top?"#97403b":buy?"#28497c":sell?"#442c4e":skip?"#818680":"#00796f"},
+ hovertemplate:"%{text}<extra></extra>"});
+}
+let windowX=[Math.max(-.7,n-126.7),n-.35],busy=false;
+function axis(lo,hi){
+ const i=Math.max(0,Math.min(n-1,Math.floor(lo))),j=Math.max(i,Math.min(n-1,Math.ceil(hi)));
+ const step=Math.max(1,Math.ceil((j-i+1)/8)),tick=[];for(let k=i;k<=j;k+=step)tick.push(k);
+ const visible=[];for(let k=i;k<=j;k++){visible.push(d.low[k],d.high[k]);if(d.ma20[k]!=null)visible.push(d.ma20[k]);if(d.ma200[k]!=null)visible.push(d.ma200[k]);}
+ const min=Math.min(...visible),max=Math.max(...visible),pad=Math.max((max-min)*.09,max*.003);
+ return {"xaxis.tickvals":tick,"xaxis.ticktext":tick.map(k=>d.date[k]),"yaxis.range":[Math.max(0,min-pad),max+pad],"yaxis2.range":[0,Math.max(...d.volume.slice(i,j+1))*1.1]};
+}
+function navigate(lo,hi){
+ const w=Math.max(5,Math.min(n,hi-lo)),a=Math.max(-.7,Math.min(lo,n-.35-w));windowX=[a,a+w];
+ return Plotly.relayout(graph,{"xaxis.range":windowX,...axis(...windowX)});
+}
+function focusAt(i){navigate(i-35,i+35);document.getElementById("day").value=d.date[i];}
+const first=axis(...windowX);
+Plotly.newPlot(graph,traces,{dragmode:"pan",hovermode:"closest",margin:{l:62,r:20,t:12,b:68},paper_bgcolor:"#fff",plot_bgcolor:"#fff",showlegend:true,
+ legend:{orientation:"h",x:0,y:-.135},xaxis:{type:"linear",anchor:"y2",range:windowX,tickmode:"array",tickvals:first["xaxis.tickvals"],ticktext:first["xaxis.ticktext"],rangeslider:{visible:false},gridcolor:"#edf0ed"},
+ yaxis:{domain:[.25,1],title:{text:d.currency},range:first["yaxis.range"],fixedrange:true,gridcolor:"#e4e9e5"},
+ yaxis2:{domain:[0,.18],title:{text:"量"},range:first["yaxis2.range"],fixedrange:true,gridcolor:"#edf0ed"}},
+ {responsive:true,scrollZoom:true,displaylogo:false,doubleClick:false,modeBarButtonsToRemove:["select2d","lasso2d","autoScale2d"]}).then(()=>{
+ graph.on("plotly_relayout",e=>{
+  if(busy)return;
+  if(e["xaxis.autorange"]){navigate(-.7,n-.35);return;}
+  const rr=e["xaxis.range"]||[e["xaxis.range[0]"],e["xaxis.range[1]"]];if(!rr.every(Number.isFinite))return;
+  windowX=rr;busy=true;Plotly.relayout(graph,axis(...rr)).finally(()=>{busy=false;});
+ });
+ graph.on("plotly_doubleclick",()=>{navigate(n-126.7,n-.35);});
+ graph.on("plotly_click",e=>{const p=e.points[0],i=Math.round(p.x);detail.textContent=p.data.mode==="markers"?p.text:d.date[i]+"　开 "+fmt(d.open[i])+"　高 "+fmt(d.high[i])+"　低 "+fmt(d.low[i])+"　收 "+fmt(d.close[i]);});
+ const initial=decodeURIComponent(location.hash.replace(/^#(?:date=)?/,""));if(byDate.has(initial))focusAt(byDate.get(initial));
+});
+select.onchange=()=>{if(select.value!==""){const i=+select.value;focusAt(i);detail.textContent=[...bundle.values()].flat().filter(s=>s[0]===i).map(s=>s[2]).join(" ｜ ");}};
+document.getElementById("day").onchange=e=>{const i=d.date.findIndex(x=>x>=e.target.value);if(i>=0)focusAt(i);};
+for(const [id,sign] of [["prev",-1],["next",1]])document.getElementById(id).onclick=()=>{const move=(windowX[1]-windowX[0])*.6*sign;navigate(windowX[0]+move,windowX[1]+move);};
+document.querySelectorAll("[data-span]").forEach(b=>b.onclick=()=>{const w=+b.dataset.span;if(!w)navigate(-.7,n-.35);else navigate(windowX[1]-w,windowX[1]);});
+</script></html>

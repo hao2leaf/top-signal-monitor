@@ -32,11 +32,18 @@ jobs:
       - name: Run latest-data backtest
         run: python -m mrna_monitor.backtest
 
+      - name: Build current R1a report and verify the trade ledger
+        run: |
+          end=$(python -c 'from datetime import date; from mrna_monitor.config import load_config; from mrna_monitor.backtest import _latest_completed_session; print(_latest_completed_session(load_config(),date.today()))')
+          python -m mrna_monitor.batch_r1a --symbols MRNA --us-end "$end" --refresh-prices
+          python research/verify_r1a.py --symbols MRNA
+
       - name: Upload report and chart
         uses: actions/upload-artifact@v4
         with:
           name: mrna-backtest-report
           path: |
+            R1a回测/
             reports/backtest_report.md
             reports/mrna_backtest.png
             reports/path_heatmaps.pdf

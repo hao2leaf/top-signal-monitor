@@ -41,7 +41,7 @@ def save_digest(state, target):
     temp.replace(target)
 
 
-def advance_clock(clock, day, sessions, config):
+def advance_clock(clock, day, sessions, config, *, verdict=None):
     from .path_options import expiry_session
 
     last = clock.get("last")
@@ -56,7 +56,9 @@ def advance_clock(clock, day, sessions, config):
     clock.update(last=text, ordinal=ordinal)
     if ordinal == 1:
         clock["cluster"] = text
-    if text < clock.get("first_eligible", ""):
+    if verdict is not None and not verdict["accepted"]:
+        return ordinal, verdict.get("status", verdict["action"]), None
+    if verdict is None and text < clock.get("first_eligible", ""):
         return ordinal, "cooldown", None
     bt = config["backtest"]
     timing = bt["timed_call"]
@@ -75,6 +77,44 @@ def advance_clock(clock, day, sessions, config):
     order = {"source": text, "day": str(following.date()), "expiry": str(expiry)[:10]}
     clock["last_order"] = order
     return ordinal, "ordered", order
+
+
+def round_verdict(state, frame, config, codes):
+    """Replay the connected sequence of recent formula dates up to this close, including adds."""
+    from .call_addon import CallAddonReplay
+    from .round_calls import replay_rounds
+
+    today = frame.index[-1]
+    cutoff = (
+        config["backtest"]["three_week_call"]["dte_days"]
+        + config["backtest"]["call_addon"]["extension_days"]
+    )
+    known = set(session_dates(state))
+    known.update(
+        d for d, r in state.get("close_results", {}).items() if r.get("l3_mail")
+    )
+    last = state.get("l3_mail_clock", {}).get("last_order")
+    if last:
+        known.add(last["source"])
+    recent = [today]
+    for d in sorted(
+        (pd.Timestamp(d) for d in known if d < str(today.date())), reverse=True
+    ):
+        if (recent[-1] - d).days > cutoff:
+            break
+        recent.append(d)
+    if len(recent) == 1:
+        return {"accepted": True, "prior_signal": None}
+    dates = list(reversed(recent))
+    sample = frame.loc[dates[0] : today]
+    events = [
+        {"date": d, "cluster": str(d.date()), "signals": codes if d == today else []}
+        for d in dates
+    ]
+    _, decisions = replay_rounds(
+        CallAddonReplay(sample, config), events, config["backtest"]["timed_call"]
+    )
+    return decisions[-1]
 
 
 def prior_order(state, source, config):
@@ -210,7 +250,25 @@ def closing_mail(proposed, frame, config, codes, paper_status, send):
     for d in history:
         advance_clock(clock, pd.Timestamp(d), sessions, config)
     previous = prior_order(proposed, day, config)
-    ordinal, single, order = advance_clock(clock, today, sessions, config)
+    verdict = None
+    if config.get("level_reset_below_sma200") and mode == "cluster_or_fill":
+        verdict = round_verdict(proposed, frame, config, codes)
+        source = verdict.get("prior_signal")
+        if source is None:
+            previous = None
+        else:
+            from .path_options import expiry_session
+
+            source = str(source.date())
+            previous = {
+                "source": source,
+                "expiry": expiry_session(
+                    source, config["backtest"]["three_week_call"]["dte_days"]
+                ),
+            }
+    ordinal, single, order = advance_clock(
+        clock, today, sessions, config, verdict=verdict
+    )
     filled = paper_status == "filled"
     closing_exit = None
     if mode == "cluster_or_fill" and ordinal > 1 and not filled and order:

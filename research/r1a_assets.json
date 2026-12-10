@@ -1,0 +1,13 @@
+{
+  "MRNA": ["Moderna", "MRNA见顶预测", "data/MRNA.csv", "NYSE", "2020-01-01"],
+  "OKTA": ["Okta", "OKTA见顶预测", "data/OKTA.csv", "NYSE", "2020-01-01"],
+  "CRWD": ["CrowdStrike", "CRWD见顶预测", "data/CRWD_日线.csv", "NYSE", "2020-01-01"],
+  "01347.HK": ["华虹宏力（原华虹半导体）", "华虹宏力见顶预测", "data/01347_HK_日线.csv", "HKEX", "2014-10-15"],
+  "SNDK": ["闪迪", "闪迪见顶预测", "data/SNDK.csv", "NYSE", "2025-02-24"],
+  "MU": ["美光", "美光见顶预测", "data/MU.csv", "NYSE", "2020-01-01"],
+  "RPD": ["Rapid7", "Rapid7见顶预测", "data/RPD.csv", "NYSE", "2020-01-01"],
+  "FTNT": ["飞塔信息", "飞塔信息见顶预测", "data/FTNT.csv", "NYSE", "2020-01-01"],
+  "PANW": ["Palo Alto Networks", "PANW见顶预测", "data/PANW.csv", "NYSE", "2020-01-01"],
+  "AXTI": ["AXT", "AXTI见顶预测", "data/AXTI.csv", "NYSE", "2020-01-01"],
+  "APP": ["AppLovin", "AppLovin见顶预测", "data/APP.csv", "NYSE", "2020-01-01"]
+}
