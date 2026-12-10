@@ -1,6 +1,6 @@
 """Record a runner start even if the subsequent dependency installation fails."""
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -14,12 +14,12 @@ def write_json(path, state):
 
 
 def stamp(state, now):
-    state["last_run_utc"] = now.astimezone(timezone.utc).isoformat()
+    state["last_run_utc"] = now.astimezone(UTC).isoformat()
     state.setdefault("monitoring_since", now.astimezone(ZoneInfo("America/New_York")).date().isoformat())
 
 
 if __name__ == "__main__":
     path = Path("state.json")
     state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    stamp(state, datetime.now(timezone.utc))
+    stamp(state, datetime.now(UTC))
     write_json(path, state)

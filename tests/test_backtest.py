@@ -5,7 +5,6 @@ import pytest
 
 from mrna_monitor import backtest
 
-
 CONFIG = {
     "symbol": "MRNA",
     "market": {"timezone": "America/New_York", "calendar": "NYSE"},

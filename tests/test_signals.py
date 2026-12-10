@@ -1,10 +1,12 @@
-from datetime import timedelta
 
 import pandas as pd
 import pytest
 
-from mrna_monitor.signals import confirmation_signals, overheat_signals, reversal_signals
-
+from mrna_monitor.signals import (
+    confirmation_signals,
+    overheat_signals,
+    reversal_signals,
+)
 
 THRESHOLDS = {
     "overheat": {

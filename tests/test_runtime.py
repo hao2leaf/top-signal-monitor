@@ -1,7 +1,6 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from mrna_monitor.runtime import resolve_scheduled_mode
-
 
 CONFIG = {
     "market": {"timezone": "America/New_York"},
@@ -13,12 +12,12 @@ CONFIG = {
 
 
 def test_dst_and_standard_time_utc_schedules_map_to_the_same_local_windows():
-    assert resolve_scheduled_mode(datetime(2026, 7, 8, 19, 20, tzinfo=timezone.utc), CONFIG) == "intraday"
-    assert resolve_scheduled_mode(datetime(2026, 1, 8, 20, 20, tzinfo=timezone.utc), CONFIG) == "intraday"
-    assert resolve_scheduled_mode(datetime(2026, 7, 8, 20, 30, tzinfo=timezone.utc), CONFIG) == "close"
-    assert resolve_scheduled_mode(datetime(2026, 1, 8, 21, 30, tzinfo=timezone.utc), CONFIG) == "close"
+    assert resolve_scheduled_mode(datetime(2026, 7, 8, 19, 20, tzinfo=UTC), CONFIG) == "intraday"
+    assert resolve_scheduled_mode(datetime(2026, 1, 8, 20, 20, tzinfo=UTC), CONFIG) == "intraday"
+    assert resolve_scheduled_mode(datetime(2026, 7, 8, 20, 30, tzinfo=UTC), CONFIG) == "close"
+    assert resolve_scheduled_mode(datetime(2026, 1, 8, 21, 30, tzinfo=UTC), CONFIG) == "close"
 
 
 def test_off_season_utc_cron_occurrences_are_skipped():
-    assert resolve_scheduled_mode(datetime(2026, 1, 8, 19, 20, tzinfo=timezone.utc), CONFIG) is None
-    assert resolve_scheduled_mode(datetime(2026, 7, 8, 21, 30, tzinfo=timezone.utc), CONFIG) is None
+    assert resolve_scheduled_mode(datetime(2026, 1, 8, 19, 20, tzinfo=UTC), CONFIG) is None
+    assert resolve_scheduled_mode(datetime(2026, 7, 8, 21, 30, tzinfo=UTC), CONFIG) is None

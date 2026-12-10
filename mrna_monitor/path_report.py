@@ -5,17 +5,16 @@ from itertools import product
 from pathlib import Path
 
 import matplotlib.pyplot as plt
-from matplotlib.backends.backend_pdf import PdfPages
 import numpy as np
 import pandas as pd
+from matplotlib.backends.backend_pdf import PdfPages
 
-from .earnings import earnings_dates, EventCalendar, verified_release_dates
+from .earnings import EventCalendar, earnings_dates, verified_release_dates
 from .heartbeat import write_json
-from .path_grid import run_grid
 from .paper import paper_lines, save_paper_report
+from .path_grid import run_grid
 from .state import load_state
 from .study_report import fmt, table
-
 
 RULE_KEYS = ["kind", "dte", "delta", "tp", "sl", "hold"]
 GROUP_KEYS = ["split", "branch", "sample", "iv"]
@@ -64,7 +63,7 @@ def heatmaps(grid, target):
             data["instrument"] = [f"{k} {d}d {v:.2f}" for k, d, v in zip(data.kind, data.dte, data.delta)]
             data["exit"] = data.tp + "/" + data.sl + "/" + data.hold.astype(str)
             rows, cols = list(data.instrument.unique()), list(data.exit.unique())
-            def matrix(metric):
+            def matrix(metric, data=data, rows=rows, cols=cols):
                 return data.pivot(index="instrument", columns="exit", values=metric).loc[rows, cols].to_numpy()
             y, x = np.where(matrix("stable"))
             fig, axes = plt.subplots(3, 1, figsize=(15, 12), sharex=True)
@@ -102,8 +101,8 @@ def make_path_report(frame, variants, config, directory):
     grid = neighbors(grid, cfg)
     grid.to_csv(directory / "path_grid.csv", index=False, encoding="utf-8-sig", float_format="%.8g")
     heatmaps(grid, directory / "path_heatmaps.pdf")
-    model = dict(rules=winners, train_end=study["train_end"], iv=cfg["primary_iv"], rate=study["annual_rate"],
-                 pricing={key: cfg[key] for key in ["slip_fraction", "slip_min"]})
+    model = {"rules": winners, "train_end": study["train_end"], "iv": cfg["primary_iv"], "rate": study["annual_rate"],
+                 "pricing": {key: cfg[key] for key in ["slip_fraction", "slip_min"]}}
     model["pricing"]["grid"] = {k: cfg["grid"][k] for k in ("bear_short_delta", "bull_short_otm")}
     write_json(directory / "trained_paths.json", model)
     lines = Path(__file__).with_name("path_protocol.md").read_text(encoding="utf8").strip().splitlines() + [""]
@@ -140,20 +139,20 @@ def make_path_report(frame, variants, config, directory):
     lines += table(headers, results)
     lines += ["### 波动率敏感性（沿用每条线同一组训练参数）", ""] + table(headers, sensitivity)
     lines += ["## 完整网格与相邻参数", "",
-              f"全表 {len(grid):,} 行（含两段和两种事件口径）。热力图每页是一组区间、方向、斜率、IV 与事件口径；"
-              "行是合约结构，到期与 delta，列是止盈/止损/时间止损。灰格为未定义。色轴截到全表的 98% 分位，精确值见 CSV。", "",
-              "若 0.50 delta 买腿行权价已达到或超过 130% 卖腿，当天无法按定义开牛市价差；"
-              "计入 CSV 的 unavailable_n，不改变行权价或计入收益。", "",
-              "相邻指同结构、同止盈止损，只在到期、delta 或时间止损上移动一档。"
+              (f"全表 {len(grid):,} 行（含两段和两种事件口径）。热力图每页是一组区间、方向、斜率、IV 与事件口径；"
+              "行是合约结构，到期与 delta，列是止盈/止损/时间止损。灰格为未定义。色轴截到全表的 98% 分位，精确值见 CSV。"), "",
+              ("若 0.50 delta 买腿行权价已达到或超过 130% 卖腿，当天无法按定义开牛市价差；"
+              "计入 CSV 的 unavailable_n，不改变行权价或计入收益。"), "",
+              ("相邻指同结构、同止盈止损，只在到期、delta 或时间止损上移动一档。"
               "若胜率差 ≤10 个百分点、盈亏比差 ≤0.50、期望差 ≤0.15，计为接近；至少半数可比邻点接近时在图中打点。"
-              "没有可比邻点不作稳健判断。这是描述性标记。", "",
-              "[全网格热力图 PDF](path_heatmaps.pdf) · [网格数值 CSV](path_grid.csv) · "
-              "[每个组合逐笔记录 CSV.gz](path_trades.csv.gz) · [已冻结参数](trained_paths.json)", "",
+              "没有可比邻点不作稳健判断。这是描述性标记。"), "",
+              ("[全网格热力图 PDF](path_heatmaps.pdf) · [网格数值 CSV](path_grid.csv) · "
+              "[每个组合逐笔记录 CSV.gz](path_trades.csv.gz) · [已冻结参数](trained_paths.json)"), "",
               "### 财报与其他事件", "",
-              f"yfinance 返回 {len(releases)} 个有已报告 EPS 的财报日，公司季度业绩新闻稿核实 {len(verified)} 个，"
+              (f"yfinance 返回 {len(releases)} 个有已报告 EPS 的财报日，公司季度业绩新闻稿核实 {len(verified)} 个，"
               f"配置额外补充 {len(cfg['earnings_overrides'])} 个。已按日期去重。"
               "每个持仓涉及的自然季度必须至少有一条已知财报记录，才将无匹配日期的交易列为无事件。"
-              "其余标记覆盖未知，只纳入含事件样本。此完整性检查不能识别供应商漏掉的临时披露。", "",
+              "其余标记覆盖未知，只纳入含事件样本。此完整性检查不能识别供应商漏掉的临时披露。"), "",
               *(["核实日期及 SEC 公告链接见 [季度业绩来源表](MRNA_earnings.csv)。", ""] if verified else []),
               "纳入的财报日期：" + ("、".join(calendar.earnings) or "未知"), "",
               "其他事件：" + "、".join(map(str, cfg["fixed_events"] + cfg["additional_events"])), "",

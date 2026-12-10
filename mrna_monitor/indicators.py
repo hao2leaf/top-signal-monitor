@@ -1,4 +1,3 @@
-from typing import List
 
 import numpy as np
 import pandas as pd
@@ -42,7 +41,7 @@ def add_indicators(frame: pd.DataFrame, config: dict) -> pd.DataFrame:
     settings = config["indicators"]
     periods = [int(x) for x in settings.get("sma_days", [10, 20, 50])]
     for period in periods:
-        result["sma{}".format(period)] = result["Close"].rolling(period, min_periods=period).mean()
+        result[f"sma{period}"] = result["Close"].rolling(period, min_periods=period).mean()
     result["rsi14"] = rsi(result["Close"], int(settings.get("rsi_period", 14)))
     result["atr14"] = atr(result, int(settings.get("atr_period", 14)))
     atr_mean_days = int(settings.get("atr_mean_days", 60))
@@ -50,8 +49,8 @@ def add_indicators(frame: pd.DataFrame, config: dict) -> pd.DataFrame:
     volume_days = int(settings.get("volume_mean_days", 20))
     result["volume20"] = result["Volume"].rolling(volume_days, min_periods=volume_days).mean()
     for period in [int(x) for x in settings.get("high_days", [20, 60])]:
-        result["high{}".format(period)] = result["High"].rolling(period, min_periods=period).max()
-        result["high{}_prev".format(period)] = result["High"].shift(1).rolling(period, min_periods=period).max()
+        result[f"high{period}"] = result["High"].rolling(period, min_periods=period).max()
+        result[f"high{period}_prev"] = result["High"].shift(1).rolling(period, min_periods=period).max()
     return_days = int(settings.get("return_days", 15))
     result["return15"] = result["Close"] / result["Close"].shift(return_days) - 1.0
     regime_settings = config.get("regime_filter", {})
@@ -70,7 +69,7 @@ def add_indicators(frame: pd.DataFrame, config: dict) -> pd.DataFrame:
         & (result["Open"].shift(1) < result["Close"].shift(1))
     )
     below = result["Close"] < result["sma20"]
-    streaks: List[int] = []
+    streaks: list[int] = []
     streak = 0
     for is_below in below.fillna(False):
         streak = streak + 1 if bool(is_below) else 0
@@ -138,7 +137,7 @@ def _add_asof_week_indicators(frame: pd.DataFrame, sma_period: int, rsi_period: 
     result["rsi14_week"] = np.nan
     result["sma10w"] = np.nan
     result["green_week_streak"] = 0
-    completed: List[dict] = []
+    completed: list[dict] = []
     streak = 0
     for key in keys.unique():
         rows = result.loc[keys == key]

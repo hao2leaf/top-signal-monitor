@@ -3,11 +3,9 @@ import os
 import smtplib
 import ssl
 from email.message import EmailMessage
-from typing import List, Tuple
 from urllib.parse import quote
 
 import requests
-
 
 LOGGER = logging.getLogger(__name__)
 
@@ -19,7 +17,7 @@ class NotificationError(RuntimeError):
 class NotificationDispatcher:
     def __init__(self, config: dict):
         self.settings = config.get("notifications", {})
-        self.sessions: List[Tuple[str, dict]] = []
+        self.sessions: list[tuple[str, dict]] = []
         self._load_configured()
 
     def _value(self, section: dict, key: str, fallback: str = "") -> str:
@@ -62,18 +60,21 @@ class NotificationDispatcher:
             )
             self.sessions.append(("smtp", fields))
 
-    def send(self, title: str, body: str, *, require_all: bool = False) -> bool:
+    def send(self, title: str, body: str, *, require_all: bool = False, already_sent=(), on_sent=None) -> bool:
         if not self.sessions:
             LOGGER.error("No notification provider is configured; alert was not delivered: %s\n%s", title, body)
             return False
         successes = 0
         errors = []
         for name, values in self.sessions:
+            if name in already_sent:
+                successes += 1
+                continue
             try:
                 if name == "telegram":
                     response = requests.post(
                         "https://api.telegram.org/bot{}/sendMessage".format(values["token"]),
-                        json={"chat_id": values["chat_id"], "text": "{}\n\n{}".format(title, body)},
+                        json={"chat_id": values["chat_id"], "text": f"{title}\n\n{body}"},
                         timeout=20,
                     )
                     response.raise_for_status()
@@ -94,16 +95,19 @@ class NotificationDispatcher:
                         raise NotificationError("Server酱 API returned an error")
                 elif name == "smtp":
                     self._send_smtp(values, title, body)
-                successes += 1
-            except Exception as exc:  # Keep the provider secret out of logs.
-                errors.append("{}: {}".format(name, type(exc).__name__))
+            except Exception as exc:  # noqa: BLE001 - isolate each channel and redact provider errors.
+                errors.append(f"{name}: {type(exc).__name__}")
                 # Exception messages can include credential-bearing request URLs.
                 LOGGER.warning("Notification provider %s failed (%s)", name, type(exc).__name__)
+            else:
+                successes += 1
+                if on_sent is not None:
+                    on_sent(name)
         if successes == 0:
             raise NotificationError("All configured notification providers failed: " + ", ".join(errors))
         if errors:
             if require_all:
-                raise NotificationError("Notification test failed for " + ", ".join(errors))
+                raise NotificationError("Notification delivery failed for " + ", ".join(errors))
             LOGGER.warning("Some notification providers failed: %s", ", ".join(errors))
         return True
 

@@ -1,10 +1,10 @@
-from copy import deepcopy
 import logging
-import os
 import time
-from datetime import date, datetime, timedelta, timezone
+from copy import deepcopy
+from datetime import date, datetime, timedelta
+
 from .heartbeat import stamp
-from typing import Optional, Tuple
+
 try:
     from zoneinfo import ZoneInfo
 except ImportError:  # pragma: no cover - compatibility for older local runtimes
@@ -18,16 +18,15 @@ from .notifier import NotificationDispatcher
 from .provider import create_provider
 from .state import load_state, process_close, save_state
 
-
 LOGGER = logging.getLogger(__name__)
 
 
-def _parse_clock(value: str) -> Tuple[int, int]:
+def _parse_clock(value: str) -> tuple[int, int]:
     hour, minute = value.split(":", 1)
     return int(hour), int(minute)
 
 
-def resolve_scheduled_mode(now: datetime, config: dict) -> Optional[str]:
+def resolve_scheduled_mode(now: datetime, config: dict) -> str | None:
     """Return intraday/close inside configured local-time windows, otherwise None."""
     local_now = now.astimezone(ZoneInfo(config["market"].get("timezone", "America/New_York")))
     clock = local_now.hour * 60 + local_now.minute
@@ -60,12 +59,12 @@ def _retry_fetch(fetch, retry_count: int, delay_seconds: int):
             if result is None or getattr(result, "empty", False):
                 raise RuntimeError("provider returned no data")
             return result
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - adapters raise different transport errors; retry all.
             last_error = exc
             LOGGER.warning("Data fetch attempt %s/%s failed (%s)", attempt, retry_count, type(exc).__name__)
             if attempt < retry_count:
                 time.sleep(delay_seconds)
-    raise RuntimeError("Market data failed after {} attempts: {}".format(retry_count, last_error))
+    raise RuntimeError(f"Market data failed after {retry_count} attempts: {last_error}")
 
 
 def _fetch_frame(config: dict, mode: str, today: date) -> pd.DataFrame:
@@ -73,15 +72,21 @@ def _fetch_frame(config: dict, mode: str, today: date) -> pd.DataFrame:
     provider = create_provider(config)
     start = today - timedelta(days=int(data_cfg.get("history_years", 2)) * 365 + int(data_cfg.get("warmup_days", 120)))
     end = today + timedelta(days=1)
+
+    def fetch_daily():
+        frame = provider.fetch_daily(config["symbol"], start, end).loc[pd.Timestamp(start):pd.Timestamp(today)]
+        if mode == "close" and pd.Timestamp(today) not in frame.index:
+            raise RuntimeError(f"No completed daily candle for {today}")
+        return frame
+
     frame = _retry_fetch(
-        lambda: provider.fetch_daily(config["symbol"], start, end),
+        fetch_daily,
         int(data_cfg.get("retry_count", 3)),
         int(data_cfg.get("retry_delay_seconds", 3)),
     )
-    frame = frame.loc[frame.index >= pd.Timestamp(start)]
     min_sessions = int(data_cfg.get("history_years", 2)) * 230
     if len(frame) < min_sessions:
-        raise RuntimeError("Only {} daily rows received; at least {} are required".format(len(frame), min_sessions))
+        raise RuntimeError(f"Only {len(frame)} daily rows received; at least {min_sessions} are required")
     if mode == "intraday":
         partial = _retry_fetch(
             lambda: provider.fetch_intraday(config["symbol"], today),
@@ -91,8 +96,6 @@ def _fetch_frame(config: dict, mode: str, today: date) -> pd.DataFrame:
         partial.name = pd.Timestamp(today)
         frame = frame.loc[frame.index != pd.Timestamp(today)]
         frame = pd.concat([frame, partial.to_frame().T]).sort_index()
-    elif frame.index[-1].date() != today:
-        raise RuntimeError("No completed daily candle for {}".format(today.isoformat()))
     return frame
 
 
@@ -101,13 +104,13 @@ def _metrics_text(row: pd.Series) -> str:
         close, average = row.get(close_key), row.get(sma_key)
         try:
             close, average = float(close), float(average)
-            return "{:+.1%}".format(close / average - 1) if average else "N/A"
+            return f"{close / average - 1:+.1%}" if average else "N/A"
         except (TypeError, ValueError):
             return "N/A"
 
     distance = row.get("distance60")
     try:
-        distance_text = "{:.1%}".format(float(distance))
+        distance_text = f"{float(distance):.1%}"
     except (TypeError, ValueError):
         distance_text = "N/A"
     try:
@@ -135,7 +138,7 @@ def _alert_body(event: dict, row: pd.Series, config: dict, tag: str = "") -> str
         "level3": "上升趋势回调买点",
         "invalidation": "信号失效",
     }
-    level = event.get("level", 0)
+    event.get("level", 0)
     names = event.get("signals", [])
     lines = ["{} {}".format(tag, event.get("label", titles.get(event["type"], "监测事件"))).strip(),
              "日期: {}".format(event.get("date", "")),
@@ -149,7 +152,7 @@ def _alert_body(event: dict, row: pd.Series, config: dict, tag: str = "") -> str
         ))
     elif event["type"] == "level2":
         high = float(event.get("signal_high", row["High"]))
-        lines.append("失效价位: 收盘价 > ${:.2f}".format(high))
+        lines.append(f"失效价位: 收盘价 > ${high:.2f}")
     elif event["type"] == "level3" and tag != "【未成立】":
         low = float(row["Low"])
         lines.append(f"信号日最低价 ${low:.2f}，后续收盘低于该价时提醒「离场」。")
@@ -181,47 +184,89 @@ def check_health(config, state, local_now, dispatcher):
         state["outage_since"] = start.isoformat()
 
 
-def run_monitor(config: dict, requested_mode: str = "auto", now: Optional[datetime] = None) -> str:
-    zone = ZoneInfo(config["market"].get("timezone", "America/New_York"))
+def _deliver(config, state, dispatcher, key, title, body, now):
+    """Persist each channel acknowledgement so a partial delivery can be resumed."""
+    path = config["state"]["path"]
+    def acknowledge(channel):
+        state.setdefault("partial_deliveries", {}).setdefault(key, []).append(channel)
+        stamp(state, now)
+        save_state(path, state)
+
+    if not dispatcher.send(title, body, require_all=True,
+                           already_sent=state.get("partial_deliveries", {}).get(key, []),
+                           on_sent=acknowledge):
+        raise RuntimeError("No notification channel configured")
+    partial = state.get("partial_deliveries", {})
+    partial.pop(key, None)
+    if not partial:
+        state.pop("partial_deliveries", None)
+
+
+def run_monitor(config: dict, requested_mode: str = "auto", now: datetime | None = None,
+                trade_date: date | None = None) -> str:
+    if requested_mode not in ("auto", "close", "intraday", "health"):
+        raise ValueError(f"Unknown monitor mode: {requested_mode}")
+    zone = ZoneInfo(config["market"]["timezone"])
     local = (now or datetime.now(zone)).astimezone(zone)
     today = local.date()
     path = config["state"]["path"]
     state = load_state(path)
-    stamp(state, local)
-    save_state(path, state)
+    cursor = state.get("last_processed_date")
+    first = date.fromisoformat(config["schedule"]["first_trade_date"])
+    start = date.fromisoformat(cursor) + timedelta(days=1) if cursor else first
+
+    if trade_date is not None:
+        if trade_date < first or trade_date > today:
+            raise ValueError(f"{trade_date} 不在可补跑范围内（起始日 {first}）")
+        target = _market_schedule(config, trade_date, trade_date)
+        if target.empty or target.iloc[0]["market_close"] > local:
+            raise ValueError(f"{trade_date} 不是已收盘的 NYSE 交易日")
+        if cursor and trade_date.isoformat() <= cursor:
+            result = state.get("close_results", {}).get(trade_date.isoformat(), "旧版无每日摘要")
+            LOGGER.info("%s 已处理，保留原结果：%s", trade_date, result)
+            return "already_processed"
+
+    # Include today even when no close is due, so previews use the actual open/close (including half days).
+    calendar = _market_schedule(config, min(start, today), today)
+    closed = calendar.loc[calendar["market_close"] <= local]
+    pending = [day.date() for day in closed.index if day.date() >= start]
     dispatcher = NotificationDispatcher(config)
-    check_health(config, state, local, dispatcher)
-    save_state(path, state)
-    if requested_mode == "health":
-        return "health"
-    mode = requested_mode
-    if mode == "auto":
-        mode = resolve_scheduled_mode(local, config)
-        cron = os.getenv("MONITOR_CRON")
-        if cron and mode:
-            minutes, utc_hour, *_ = cron.split()
-            expected_hour = 15 if minutes == "0,15,30" else 16
-            slot = local.replace(hour=expected_hour, minute=0)
-            if int(utc_hour) != slot.astimezone(timezone.utc).hour or mode != ("intraday" if expected_hour == 15 else "close"):
-                mode = None
-    if not mode:
-        LOGGER.info("Outside scheduled ET slots")
-        return "skipped"
-    if mode not in ("intraday", "close"):
-        raise ValueError("Unknown monitor mode")
-    session = _market_schedule(config, today, today)
-    if session.empty or (mode == "close") != (local >= session.iloc[0]["market_close"]):
-        return "skipped"
+    if len(pending) >= int(config["schedule"]["missed_sessions"]) and not state.get("close_lag_since"):
+        body = (f"最近已处理收盘日：{cursor or '无'}。有 {len(pending)} 个已收盘交易日待补，"
+                f"从 {pending[0]} 到 {pending[-1]}。")
+        _deliver(config, state, dispatcher, f"lag/{pending[0]}", "MRNA 监测中断：收盘处理滞后", body, local)
+        state["close_lag_since"] = pending[0].isoformat()
+        stamp(state, local)
+        save_state(path, state)
+
+    result = "skipped"
+    for day in pending:
+        if trade_date is not None and day > trade_date:
+            break
+        state = _process_session(config, state, dispatcher, "close", day, local, latest_close=day == pending[-1])
+        result = "close"
+
+    in_session = not calendar.empty and calendar.iloc[-1]["market_open"] <= local < calendar.iloc[-1]["market_close"]
+    if trade_date is None and requested_mode in ("auto", "intraday") and in_session:
+        _process_session(config, state, dispatcher, "intraday", today, local)
+        return "intraday"
+    if result == "skipped":
+        LOGGER.info("无待补的已收盘交易日；last_processed_date=%s", cursor)
+    return result
+
+
+def _process_session(config, state, dispatcher, mode, today, local, *, latest_close=False):
+    path = config["state"]["path"]
     day = today.isoformat()
-    if state.get("last_processed_date") == day:
-        return "skipped"
+    before = deepcopy(state)
     if state.get("delivery_day") != day:
         state.update(delivery_day=day, delivered=[])
+
     def send_once(key, title, body):
         if key not in state["delivered"]:
-            if not dispatcher.send(title, body):
-                raise RuntimeError("No notification channel configured")
+            _deliver(config, state, dispatcher, f"{day}/{key}", title, body, local)
             state["delivered"].append(key)
+            stamp(state, local)
             save_state(path, state)
     try:
         raw = _fetch_frame(config, mode, today)
@@ -235,8 +280,8 @@ def run_monitor(config: dict, requested_mode: str = "auto", now: Optional[dateti
     path_cfg = config.get("path_study", {})
     modern = bool(path_cfg and day >= path_cfg["effective_from"])
     if modern:
-        from .path_options import add_path_features
         from .paper import mark_positions, prepare_entry
+        from .path_options import add_path_features
         frame = add_path_features(frame, config)
     idx = len(frame) - 1
     # Evaluate on a copy: partial bars never update confirmed history.
@@ -251,7 +296,7 @@ def run_monitor(config: dict, requested_mode: str = "auto", now: Optional[dateti
     preview_ticket = None
     if modern and groups.get("level3"):
         if not prepare_entry(proposed, frame, groups["level3"], config):
-            proposed["signal_log"].append(dict(date=day, level=3, signals=groups["level3"], status=proposed["paper_last_skip"]))
+            proposed["signal_log"].append({"date": day, "level": 3, "signals": groups["level3"], "status": proposed["paper_last_skip"]})
             del groups["level3"]
         elif mode == "intraday":
             preview_ticket = dict(proposed["paper_l3"][-1], status="pending_close")
@@ -311,13 +356,27 @@ def run_monitor(config: dict, requested_mode: str = "auto", now: Optional[dateti
             if event["type"] == "invalidation":
                 notify("invalidation", event["signals"], "【信号失效】", event)
         proposed["delivered"] = state["delivered"]
+        if "partial_deliveries" in state:
+            proposed["partial_deliveries"] = state["partial_deliveries"]
+        else:
+            proposed.pop("partial_deliveries", None)
         state = proposed
         state["provisional"] = []
         if modern:
             from pathlib import Path
+
             from .paper import save_paper_report
             save_paper_report(state, Path(config["reports"]["directory"]) / "paper.md")
+        result = {"close": float(frame.iloc[idx]["Close"]), "level": state["current_level"],
+                  "alerts": {key: sorted(value) for key, value in groups.items() if value},
+                  "events": [e["type"] for e in low_exits + events if e["type"] in ("l3_exit", "invalidation")]}
+        if latest_close:
+            state.pop("close_lag_since", None)
+        state.setdefault("close_results", {})[day] = result
+        LOGGER.info("收盘检查 %s：%s", day, result)
     state["last_success_session"] = day
     state.pop("outage_since", None)
-    save_state(path, state)
-    return mode
+    if state != before:
+        stamp(state, local)
+        save_state(path, state)
+    return state

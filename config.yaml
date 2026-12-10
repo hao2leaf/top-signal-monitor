@@ -84,7 +84,8 @@ market:
   timezone: America/New_York
 
 schedule:
-  # Multiple UTC triggers cover both offsets; validate the intended ET slot.
+  # Inclusive first session when the close cursor is empty.
+  first_trade_date: "2026-12-09"
   missed_sessions: 2
   intraday_window_start: "15:00"
   intraday_window_end: "15:59"

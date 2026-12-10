@@ -1,6 +1,5 @@
-from typing import Dict, List
-
 import math
+
 import pandas as pd
 
 
@@ -12,7 +11,7 @@ def _num(row: pd.Series, key: str, default=float("nan")) -> float:
         return default
 
 
-def overheat_signals(row: pd.Series, thresholds: dict) -> List[str]:
+def overheat_signals(row: pd.Series, thresholds: dict) -> list[str]:
     rules = thresholds["overheat"]
     found = []
     close, sma50 = _num(row, "Close"), _num(row, "sma50")
@@ -32,7 +31,7 @@ def overheat_signals(row: pd.Series, thresholds: dict) -> List[str]:
 
 def reversal_signals(
     frame: pd.DataFrame, index: int, armed: bool, armed_since: str, thresholds: dict
-) -> List[str]:
+) -> list[str]:
     if index < 1:
         return []
     row, prev = frame.iloc[index], frame.iloc[index - 1]
@@ -41,7 +40,7 @@ def reversal_signals(
     if not armed and not distance < float(rules["high60_distance_gate"]):
         return []
     found = []
-    high, low, close = _num(row, "High"), _num(row, "Low"), _num(row, "Close")
+    high, _low, close = _num(row, "High"), _num(row, "Low"), _num(row, "Close")
     high20, prev_high20 = _num(row, "high20"), _num(row, "high20_prev")
     volume_ratio = _num(row, "volume_ratio")
     close_position = _num(row, "close_position")
@@ -73,7 +72,7 @@ def reversal_signals(
     return found
 
 
-def confirmation_signals(row: pd.Series, thresholds: dict) -> List[str]:
+def confirmation_signals(row: pd.Series, thresholds: dict) -> list[str]:
     rules = thresholds["confirmation"]
     found = []
     if _num(row, "below20_streak") >= int(rules["sma20_below_sessions"]):
@@ -114,7 +113,7 @@ def regime_filter_status(row: pd.Series, config: dict):
     return bool(growth_ok and near_high), metrics
 
 
-def evaluate_conditions(frame: pd.DataFrame, index: int, state: dict, config: dict) -> Dict[str, List[str]]:
+def evaluate_conditions(frame: pd.DataFrame, index: int, state: dict, config: dict) -> dict[str, list[str]]:
     row = frame.iloc[index]
     overheat = overheat_signals(row, config["thresholds"])
     would_arm = state.get("armed", False) or len(overheat) >= int(config["thresholds"]["overheat"]["required_count"])

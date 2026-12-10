@@ -5,7 +5,6 @@ from mrna_monitor.indicators import add_indicators
 from mrna_monitor.signals import regime_filter_status
 from mrna_monitor.state import empty_state, process_close
 
-
 REGIME_CONFIG = {
     "regime_filter": {
         "enabled": True,

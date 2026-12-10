@@ -14,14 +14,13 @@ from matplotlib.patches import Rectangle
 
 from .config import load_config
 from .indicators import add_indicators, mark_weekly_final_sessions
+from .path_options import add_path_features
+from .path_report import make_path_report
 from .provider import YFinanceProvider, normalize_daily
 from .runtime import _market_schedule, _retry_fetch
 from .signals import regime_filter_status
 from .state import empty_state, process_close
-from .study_report import table, write_study, fmt
-from .path_report import make_path_report
-from .path_options import add_path_features
-
+from .study_report import fmt, table, write_study
 
 LOGGER = logging.getLogger(__name__)
 
@@ -53,7 +52,7 @@ def _float(value):
         return None
 
 
-def _latest_completed_session(config: dict, target_end: date, now: datetime = None) -> date:
+def _latest_completed_session(config: dict, target_end: date, now: datetime | None = None) -> date:
     timezone = ZoneInfo(config.get("market", {}).get("timezone", "America/New_York"))
     local_now = now or datetime.now(timezone)
     if local_now.tzinfo is None:
@@ -63,11 +62,11 @@ def _latest_completed_session(config: dict, target_end: date, now: datetime = No
     target = min(target_end, local_now.date())
     schedule = _market_schedule(config, target - timedelta(days=30), target)
     if schedule.empty:
-        raise RuntimeError("No NYSE sessions found on or before {}".format(target.isoformat()))
+        raise RuntimeError(f"No NYSE sessions found on or before {target.isoformat()}")
     now_utc = pd.Timestamp(local_now).tz_convert("UTC")
     completed = schedule.loc[schedule["market_close"] <= now_utc]
     if completed.empty:
-        raise RuntimeError("No completed NYSE session found on or before {}".format(target.isoformat()))
+        raise RuntimeError(f"No completed NYSE session found on or before {target.isoformat()}")
     return pd.Timestamp(completed.index[-1]).date()
 
 
@@ -131,18 +130,18 @@ def _fetch_stooq(config: dict, start: date, end_inclusive: date) -> pd.DataFrame
 
 def _read_local_csv(path: Path) -> pd.DataFrame:
     if not path.exists():
-        raise FileNotFoundError("Local fallback CSV does not exist: {}".format(path))
+        raise FileNotFoundError(f"Local fallback CSV does not exist: {path}")
     return _normalise_csv_frame(pd.read_csv(path))
 
 
 def _require_latest_row(frame: pd.DataFrame, expected: date, source: str) -> pd.DataFrame:
     if frame.empty:
-        raise RuntimeError("{} returned no usable rows".format(source))
+        raise RuntimeError(f"{source} returned no usable rows")
     frame = _normalise_csv_frame(frame)
     expected_ts = pd.Timestamp(expected)
     if expected_ts not in frame.index:
         last = frame.index[-1].date().isoformat()
-        raise RuntimeError("{} ends at {}, expected latest completed session {}".format(source, last, expected))
+        raise RuntimeError(f"{source} ends at {last}, expected latest completed session {expected}")
     return frame.loc[frame.index <= expected_ts]
 
 
@@ -150,8 +149,8 @@ def fetch_history(
     config: dict,
     start: date,
     end: date,
-    input_csv: str = None,
-    now: datetime = None,
+    input_csv: str | None = None,
+    now: datetime | None = None,
 ):
     """Fetch through the latest completed NYSE session: yfinance, Stooq, then CSV."""
     data = config["data"]
@@ -169,25 +168,25 @@ def fetch_history(
     for source, fetch in sources:
         try:
             frame = _retry_fetch(
-                lambda: _require_latest_row(fetch(), expected, source),
+                lambda fetch=fetch, source=source: _require_latest_row(fetch(), expected, source),
                 attempts,
                 delay,
             )
             frame = frame.loc[frame.index >= pd.Timestamp(start)]
             LOGGER.info("Backtest source selected: %s; latest session: %s", source, expected)
             return frame, source, expected
-        except Exception as exc:
+        except RuntimeError as exc:
             LOGGER.warning("Backtest source %s failed (%s)", source, type(exc).__name__)
-            errors.append("{}: {}".format(source, exc))
+            errors.append(f"{source}: {exc}")
 
     csv_path = Path(input_csv or data.get("backtest_csv_fallback", "data/MRNA.csv"))
     try:
         frame = _require_latest_row(_read_local_csv(csv_path), expected, "local CSV")
         frame = frame.loc[(frame.index >= pd.Timestamp(start)) & (frame.index <= pd.Timestamp(expected))]
         LOGGER.info("Backtest source selected: local CSV %s; latest session: %s", csv_path, expected)
-        return frame, "local CSV ({})".format(csv_path), expected
-    except Exception as exc:
-        errors.append("local CSV: {}".format(exc))
+        return frame, f"local CSV ({csv_path})", expected
+    except (OSError, KeyError, ValueError, RuntimeError) as exc:
+        errors.append(f"local CSV: {exc}")
     raise RuntimeError(
         "Could not retrieve MRNA history through latest completed session {}. "
         "Tried yfinance, Stooq, and local CSV in order. {}".format(expected, " | ".join(errors))
@@ -239,7 +238,7 @@ def _status_for_event(event: dict, statuses: dict) -> str:
             and value.get("date", "") <= event.get("date", "")
         ]
         if candidates:
-            record = sorted(candidates, key=lambda value: value.get("date", ""))[-1]
+            record = max(reversed(candidates), key=lambda value: value.get("date", ""))
     if not record:
         return "—"
     status = record.get("status", "active")
@@ -306,7 +305,7 @@ def _failure_stats(events: list, statuses: dict):
     invalidated = sum(1 for event in level2 if _status_for_event(event, statuses).startswith("失效"))
     matured = sum(1 for event in level2 if _status_for_event(event, statuses) in ("未失效",) or _status_for_event(event, statuses).startswith("失效"))
     active = len(level2) - matured
-    rate = "{:.1%} ({}/{})".format(invalidated / matured, invalidated, matured) if matured else "N/A"
+    rate = f"{invalidated / matured:.1%} ({invalidated}/{matured})" if matured else "N/A"
     return rate, active
 
 
@@ -324,7 +323,7 @@ def _average_peak_offset(frame: pd.DataFrame, events: list, start: date, end: da
         except KeyError:
             continue
         offsets.append(signal_index - peak_index)
-    return "{:+.1f}".format(sum(offsets) / len(offsets)) if offsets else "N/A"
+    return f"{sum(offsets) / len(offsets):+.1f}" if offsets else "N/A"
 
 
 def _comparison_table(frame, raw_events, raw_statuses, filtered_events, filtered_statuses, periods):
@@ -407,13 +406,13 @@ def create_report(
     output_path: str,
     chart_path: str,
     source_note: str = "yfinance",
-    expected_latest: date = None,
+    expected_latest: date | None = None,
 ):
     if frame.empty:
         raise ValueError("Cannot create a report from an empty history")
     latest_date = frame.index[-1].date()
     if expected_latest and latest_date != expected_latest:
-        raise RuntimeError("Report data ends at {}, expected latest session {}".format(latest_date, expected_latest))
+        raise RuntimeError(f"Report data ends at {latest_date}, expected latest session {expected_latest}")
     config = deepcopy(config)
     config["path_study"]["historical"] = True
     frame = add_path_features(frame, config)
@@ -527,8 +526,8 @@ def create_report(
             continue
         e = min(candidates, key=lambda e: abs(e["price"] - target))
         rules = "、".join(SIGNAL_FORMULAS[c] for c in e["signals"])
-        lines += [f"- {month}（约 USD {target}）：邻近事件 {e['date']}，USD {e['price']:.2f}。"
-                  f"内部已有 L2，离 60 日高点 {e['distance60']:.1%}，触发 {rules}。"]
+        lines += [(f"- {month}（约 USD {target}）：邻近事件 {e['date']}，USD {e['price']:.2f}。"
+                  f"内部已有 L2，离 60 日高点 {e['distance60']:.1%}，触发 {rules}。")]
     lines += ["", "## K 线与观察点", "", f"![MRNA 日线]({Path(chart_path).name})", ""]
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -564,7 +563,7 @@ def main(argv=None):
     )
     frame, source_note, expected = fetch_history(config, start, end, args.input_csv)
     if args.source_note:
-        source_note += "（备注：{}）".format(args.source_note)
+        source_note += f"（备注：{args.source_note}）"
     frame = frame.loc[(frame.index >= pd.Timestamp(start)) & (frame.index <= pd.Timestamp(expected))]
     if frame.empty:
         raise RuntimeError("No history remains after applying the requested date range")
@@ -574,8 +573,8 @@ def main(argv=None):
     output = args.output or config["reports"]["backtest_markdown"]
     chart = args.chart or config["reports"]["backtest_chart"]
     summary = create_report(frame, config, output, chart, source_note, expected)
-    print("Report: {}".format(output))
-    print("Chart: {}".format(chart))
+    print(f"Report: {output}")
+    print(f"Chart: {chart}")
     print(summary)
     return 0
 

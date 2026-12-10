@@ -4,7 +4,14 @@ from pathlib import Path
 
 import pandas as pd
 
-from .path_options import Rule, UnavailableContract, advance, open_contract, quote, sessions
+from .path_options import (
+    Rule,
+    UnavailableContract,
+    advance,
+    open_contract,
+    quote,
+    sessions,
+)
 
 
 def mark_positions(state, frame):
@@ -26,14 +33,14 @@ def mark_positions(state, frame):
             d = day.date().isoformat()
             if not book.get("low_breached") and row.Close < book["low"]:
                 book["low_breached"] = d
-                exits.append(dict(type="l3_exit", level=3, signals=book["signals"], signal_date=book["date"],
-                                  signal_low=book["low"], breach_day=d))
+                exits.append({"type": "l3_exit", "level": 3, "signals": book["signals"], "signal_date": book["date"],
+                                  "signal_low": book["low"], "breach_day": d})
             if book["status"] == "open":
                 remaining = (pd.Timestamp(book["expiry"]) - day).days
                 mid, cost = quote(book, row.Close, row.rv20, remaining)
                 advance(book, d, row.Close, mid, cost)
-                book["marks"].append(dict(date=d, close=float(row.Close), mid=mid, remaining=book["remaining"],
-                                          pnl_per_contract=100 * book["pnl"]))
+                book["marks"].append({"date": d, "close": float(row.Close), "mid": mid, "remaining": book["remaining"],
+                                          "pnl_per_contract": 100 * book["pnl"]})
             book["checked_through"] = d
             if book["status"] == "closed" and book.get("low_breached"):
                 break

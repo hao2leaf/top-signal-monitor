@@ -1,8 +1,8 @@
 """Shared close-to-close Black–Scholes ledger. All cash amounts are per share."""
+import math
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from itertools import product
-import math
 
 import numpy as np
 import pandas as pd
@@ -82,10 +82,10 @@ def open_contract(day, spot, low, rv, rule, factor, cfg, rate):
             raise UnavailableContract("0.50 delta 买腿行权价不低于 130% 卖腿")
     if rule.kind == "bear":
         strikes.append(strike(cfg["grid"]["bear_short_delta"]))
-    book = dict(date=day, expiry=expiry, low=float(low), rule=asdict(rule), strikes=strikes,
-                factor=factor, rate=rate, sign=sign, slip_fraction=cfg["slip_fraction"],
-                slip_min=cfg["slip_min"], remaining=1., proceeds=0., peak=0., fills=[],
-                age=0, status="open", last_date=day, spot=float(spot), entry_iv=iv)
+    book = {"date": day, "expiry": expiry, "low": float(low), "rule": asdict(rule), "strikes": strikes,
+                "factor": factor, "rate": rate, "sign": sign, "slip_fraction": cfg["slip_fraction"],
+                "slip_min": cfg["slip_min"], "remaining": 1., "proceeds": 0., "peak": 0., "fills": [],
+                "age": 0, "status": "open", "last_date": day, "spot": float(spot), "entry_iv": iv}
     mid, cost = quote(book, spot, rv, days)
     book.update(premium=mid, debit=mid + cost, entry_cost=cost, mark=mid,
                 pnl=-2 * cost, roi=-2 * cost / (mid + cost))
@@ -135,7 +135,7 @@ def advance(book, day, close, mid, cost, *, record=True):
         book["remaining"] -= fraction
         book["proceeds"] += fraction * net
         if record:
-            book["fills"].append(dict(date=day, fraction=fraction, mid=mid, cost=cost, reason=reason))
+            book["fills"].append({"date": day, "fraction": fraction, "mid": mid, "cost": cost, "reason": reason})
         if book["remaining"] == 0:
             book.update(status="closed", exit_date=day, reason=reason)
     book["pnl"] = book["proceeds"] + book["remaining"] * net - book["debit"]

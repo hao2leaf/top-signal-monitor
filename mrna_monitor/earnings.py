@@ -21,7 +21,7 @@ def earnings_dates(symbol, limit=100):
         days = [d.date().isoformat() for d in idx]
         reported = frame.get("Reported EPS", pd.Series(index=frame.index, dtype=float)).notna()
         return sorted(set(days)), sorted({d for d, actual in zip(days, reported) if actual})
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - earnings are optional for every provider failure.
         logging.getLogger(__name__).warning("Earnings calendar unavailable (%s)", type(exc).__name__)
         return [], []
 
@@ -54,9 +54,9 @@ class EventCalendar:
             labels[str(d)].add("配置事件")
         self.labels = labels
         self.dates = sorted(labels)
+        self.classify = lru_cache(maxsize=8192)(self._classify)
 
-    @lru_cache(maxsize=8192)
-    def classify(self, start, end):
+    def _classify(self, start, end):
         inside = self.dates[bisect_left(self.dates, start):bisect_right(self.dates, end)]
         tags = ", ".join(d + ":" + "/".join(sorted(self.labels[d])) for d in inside)
         if tags:

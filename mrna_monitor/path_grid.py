@@ -4,7 +4,16 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from .path_options import Rule, UnavailableContract, advance, can_enter, open_contract, quote, rules, sessions
+from .path_options import (
+    Rule,
+    UnavailableContract,
+    advance,
+    can_enter,
+    open_contract,
+    quote,
+    rules,
+    sessions,
+)
 from .study import cluster_events
 
 
@@ -24,9 +33,9 @@ class PathMarket:
     def __init__(self, frame, cfg, rate, calendar):
         self.frame, self.cfg, self.rate, self.calendar = frame, cfg, rate, calendar
         self.days = [d.date().isoformat() for d in frame.index]
+        self.tape = lru_cache(maxsize=8192)(self._tape)
 
-    @lru_cache(maxsize=8192)
-    def tape(self, i, kind, dte, delta, factor):
+    def _tape(self, i, kind, dte, delta, factor):
         frame = self.frame
         seed = Rule(kind, dte, delta, "", "", 0)
         try:
@@ -68,22 +77,22 @@ class PathMarket:
                 open_count += 1
                 continue
             group, events = self.calendar.classify(day, book["exit_date"])
-            closed.append(dict(entry=day, exit=book["exit_date"], cluster=cluster, roi=book["roi"],
-                               pnl=100 * book["pnl"], debit=book["debit"], strikes="/".join(f"{k:.2f}" for k in book["strikes"]),
-                               age=book["age"], reason=book["reason"], expiry=book["expiry"],
-                               cap="实际持有到到期（若未提前退出）" if life < rule.hold else "时间窗内",
-                               events=events, event_group=group,
-                               fills="; ".join(f"{f['date']} {f['fraction']:.0%} {f['reason']}" for f in book["fills"])))
+            closed.append({"entry": day, "exit": book["exit_date"], "cluster": cluster, "roi": book["roi"],
+                               "pnl": 100 * book["pnl"], "debit": book["debit"], "strikes": "/".join(f"{k:.2f}" for k in book["strikes"]),
+                               "age": book["age"], "reason": book["reason"], "expiry": book["expiry"],
+                               "cap": "实际持有到到期（若未提前退出）" if life < rule.hold else "时间窗内",
+                               "events": events, "event_group": group,
+                               "fills": "; ".join(f"{f['date']} {f['fraction']:.0%} {f['reason']}" for f in book["fills"])})
         return closed, open_count, unavailable
 
 
 def score(trades):
     a = np.asarray([t["roi"] for t in trades])
     if not len(a):
-        return dict(n=0, win=np.nan, ratio=np.nan, ev=np.nan)
+        return {"n": 0, "win": np.nan, "ratio": np.nan, "ev": np.nan}
     win, loss = a[a > 0], a[a < 0]
-    return dict(n=len(a), win=(a > 0).mean(), ratio=win.mean() / -loss.mean() if len(win) and len(loss) else np.nan,
-                ev=a.mean())
+    return {"n": len(a), "win": (a > 0).mean(), "ratio": win.mean() / -loss.mean() if len(win) and len(loss) else np.nan,
+                "ev": a.mean()}
 
 
 def run_grid(frame, variants, config, calendar, trade_sink=None):

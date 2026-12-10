@@ -13,8 +13,8 @@ def cluster_events(index, events, gap):
             continue
         i = index.get_loc(pd.Timestamp(event["date"]))
         if level not in last or i - last[level]["last"] > gap:
-            cluster = dict(i=i, last=i, level=f"L{level}", date=event["date"],
-                           codes=",".join(event["signals"]), hits=0)
+            cluster = {"i": i, "last": i, "level": f"L{level}", "date": event["date"],
+                           "codes": ",".join(event["signals"]), "hits": 0}
             clusters.append(cluster)
             last[level] = cluster
         last[level]["last"] = i
@@ -37,8 +37,8 @@ def option_trade(frame, i, level, iv, cfg):
     days, rate = settings["days"], cfg["annual_rate"]
     spot = float(frame["Close"].iat[i])
     expiry = frame.index[i] + pd.Timedelta(days=days)
-    result = dict(strike=np.nan, premium=np.nan, pnl=np.nan, roi=np.nan,
-                  settlement=pd.NaT, expiry=expiry, iv=iv)
+    result = {"strike": np.nan, "premium": np.nan, "pnl": np.nan, "roi": np.nan,
+                  "settlement": pd.NaT, "expiry": expiry, "iv": iv}
     if not np.isfinite(iv) or iv <= 0:
         return result
     t = days / 365

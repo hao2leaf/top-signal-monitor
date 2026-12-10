@@ -1,13 +1,16 @@
 import json
 import logging
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
-from .signals import confirmation_signals, overheat_signals, regime_filter_status, reversal_signals
 from .heartbeat import write_json
-
+from .signals import (
+    confirmation_signals,
+    overheat_signals,
+    regime_filter_status,
+    reversal_signals,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -51,8 +54,8 @@ def signal_swing_id(row: pd.Series, fallback: str) -> str:
     return str(value)
 
 
-def _new_signals(state: dict, names: List[str], swing_id: str, level: int, session_date: str,
-                 ledger="fired_signals", status="triggered") -> List[str]:
+def _new_signals(state: dict, names: list[str], swing_id: str, level: int, session_date: str,
+                 ledger="fired_signals", status="triggered") -> list[str]:
     new = []
     fired = state.setdefault(ledger, {})
     for name in names:
@@ -95,7 +98,7 @@ def log_suppressed_signals(state: dict, groups: dict, swing_id: str, session_dat
         LOGGER.info("Regime filter suppressed %s on %s; recorded in signal_log", ", ".join(added), session_date)
 
 
-def _age_in_sessions(index: pd.DatetimeIndex, event_date: str, current_date: str) -> Optional[int]:
+def _age_in_sessions(index: pd.DatetimeIndex, event_date: str, current_date: str) -> int | None:
     try:
         first = int(index.get_loc(pd.Timestamp(event_date)))
         current = int(index.get_loc(pd.Timestamp(current_date)))
@@ -104,7 +107,7 @@ def _age_in_sessions(index: pd.DatetimeIndex, event_date: str, current_date: str
         return None
 
 
-def _check_invalidations(frame: pd.DataFrame, index: int, state: dict, config: dict) -> List[dict]:
+def _check_invalidations(frame: pd.DataFrame, index: int, state: dict, config: dict) -> list[dict]:
     row = frame.iloc[index]
     today = frame.index[index].date().isoformat()
     limit = int(config["thresholds"]["invalidation"]["trading_sessions"])
@@ -152,7 +155,7 @@ def _check_invalidations(frame: pd.DataFrame, index: int, state: dict, config: d
     return notices
 
 
-def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict) -> List[dict]:
+def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict) -> list[dict]:
     """Apply one completed-session bar and return alert events."""
     row = frame.iloc[index]
     session_date = frame.index[index].date().isoformat()
@@ -235,8 +238,8 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict) ->
         if confirmation and path_cfg and (path_cfg.get("historical") or session_date >= path_cfg["effective_from"]):
             from .path_options import trend_ok
             if not trend_ok(row, path_cfg["require_positive_slope"]):
-                state["signal_log"].append(dict(date=session_date, level=3, signals=list(confirmation),
-                                                status="blocked_by_sma200", swing_id=swing_id))
+                state["signal_log"].append({"date": session_date, "level": 3, "signals": list(confirmation),
+                                                "status": "blocked_by_sma200", "swing_id": swing_id})
                 confirmation = []
         new_confirmation = _new_signals(state, confirmation, swing_id, 3, session_date)
         if new_confirmation:

@@ -29,7 +29,7 @@ curl.exe --proxy $proxyUrl --head --max-time 15 https://pypi.org/simple/pandas/
 python -m mrna_monitor.cli --test-notify
 ```
 
-`--mode auto` 用于 Actions：只在配置的美东时间窗口内运行。`--mode intraday` 和 `--mode close` 可手动指定运行方式；手动模式仍会跳过周末和 NYSE 休市日。
+任何时间运行 `python -m mrna_monitor.cli` 都会补齐已收盘交易日。手动指定截止日用 `python -m mrna_monitor.cli --trade-date 2026-12-09`。已经处理的日期返回留存的收盘摘要。
 
 ## 规则与计算约定
 
@@ -43,7 +43,7 @@ python -m mrna_monitor.cli --test-notify
 - 去重按最新已确认波段高点的日期作为波段 ID；没有已确认高点时用数据起始日。每个信号在一个波段只推送一次。
 - 盘中价来自 yfinance 的当日 1 分钟 K 线汇总，最新成交价作为临时收盘价。盘中状态只保存预判，不推进正式 ARMED/Level 2 状态。
 
-阈值、指标长度、 key level、通知环境变量名和运行窗口都在 `config.yaml`。公式若需更改，修改 `mrna_monitor/signals.py` 或 `mrna_monitor/indicators.py`，阈值仍保持在 YAML。
+阈值、指标长度、 key level、通知环境变量名和首次补跑日期都在 `config.yaml`。公式若需更改，修改 `mrna_monitor/signals.py` 或 `mrna_monitor/indicators.py`，阈值仍保持在 YAML。
 
 ## 推送密钥
 
@@ -83,11 +83,11 @@ SMTP 邮件支持 STARTTLS 和 SSL。端口为 465 时默认使用隐式 SSL；�
 1. 将项目放进 GitHub 仓库并提交 `state.json`。
 2. 在仓库 **Settings → Secrets and variables → Actions** 添加要使用的推送渠道 Secret，变量名见上表。
 3. 确认默认分支允许 `GITHUB_TOKEN` 写入仓库内容（Actions 的 `contents: write` 权限）。
-4. **MRNA signal monitor** 在美东 15:00、15:15、15:30（盘中）和 16:20、16:35、16:50（收盘）触发。UTC cron 同时覆盖两种时差，程序检查实际纽约时段和 NYSE 日历。夏冬时重复候选会跳过；半日市过了实际收盘时间就跳过盘中检查。Actions 排队可能导致错过窗口。
+4. **MRNA signal monitor** 保留美东 15:00、15:15、15:30 和 16:20、16:35、16:50 的 UTC 定时配置，另在北京时间周二至周六 07:10、09:10 触发。所有普通运行先按 NYSE 实际收盘时刻补齐欠下的交易日，包含提前收盘。市场仍开放时，自动模式接着检查当日盘中行情。
 5. 多次盘中检查只发布新代码；同一日的正式收盘只处理一次。盘中数据重试仍失败时发「盘中预判不可用」，收盘数据失败时发「数据异常」。后续检查仍可恢复。
-6. 监测和独立的 **MRNA monitoring watchdog** 共用串行写入工作流、Python 3.11 及最新分支状态。每次尝试（含跳过或数据失败）写入并提交 UTC 心跳，成功完成取数和信号检查才更新 `last_success_session`。提交前拉取并 rebase；拉取或推送失败最多再试 3 次。若托管仓库禁止机器人推送或出现无法自动合并的冲突，工作流报错。
-7. 看门狗在工作日 23:17 UTC 检查。连续两个已过收盘检查窗口的 NYSE 交易日均无成功检查，同一中断只提醒一次，恢复后重新计数。首次部署以开始监测日为起点。心跳提交保持仓库活动；如果整个账户的 Actions 停用、配额耗尽或通知渠道离线，仓库内的看门狗也可能无法送达。
-8. 手动选择 **Actions → MRNA signal monitor → Run workflow**，勾选 `test_notify` 测试全部已配置渠道。测试不修改心跳或信号状态。未配置任何渠道或任一测试发送失败时测试返回失败。回测入口是另一个工作流 **MRNA backtest report**。
+6. 监测和看门狗共用串行写入工作流。首次从 `schedule.first_trade_date`（2026-12-09，含当天）开始，按日期逐日保存进度。数据缺失或处理失败会停在该日，下次从此处续跑。`state.json` 的 `close_results` 保存每日收盘价和推送信号，`last_processed_date` 表示最近一次完成的收盘。没有新工作时不写文件，运行时间可在 Actions 中查看。
+7. 看门狗在周一至周五 23:17 UTC 触发。每次检查发现两个及以上已收盘交易日待补时，会先通过已配置渠道发送「收盘处理滞后」。同一段滞后只提醒一次，追平后重新计数。所有仓库工作流都未获调度时，仓库内的提醒也要等下次触发。
+8. **Actions → MRNA signal monitor → Run workflow** 中，`trade_date` 留空会追平到最新收盘。填 YYYY-MM-DD 会补齐截至该日的缺口；已处理的日期只显示其原始结果。休市日和仍未收盘的日期会报错。单独勾选 `test_notify` 可发送渠道测试。
 
 ## 数据源扩展
 

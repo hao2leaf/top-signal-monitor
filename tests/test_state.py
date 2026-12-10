@@ -2,7 +2,6 @@ import pandas as pd
 
 from mrna_monitor.state import empty_state, process_close
 
-
 CONFIG = {
     "thresholds": {
         "overheat": {"sma50_premium": 0.35, "daily_rsi": 78, "weekly_rsi": 80,

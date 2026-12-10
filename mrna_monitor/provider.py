@@ -1,6 +1,5 @@
 from abc import ABC, abstractmethod
-from datetime import date, datetime
-from typing import Optional
+from datetime import date
 
 import pandas as pd
 
@@ -89,5 +88,5 @@ def create_provider(config: dict) -> MarketDataProvider:
     if name == "yfinance":
         return YFinanceProvider(config["data"].get("timeout_seconds", 30))
     raise ValueError(
-        "Unsupported provider {!r}; implement MarketDataProvider and register it in create_provider()".format(name)
+        f"Unsupported provider {name!r}; implement MarketDataProvider and register it in create_provider()"
     )
