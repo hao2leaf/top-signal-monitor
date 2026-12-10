@@ -1,5 +1,7 @@
 # MRNA 见顶监测 · Baseline 交接
 
+冻结提交为 `c6d75df58fbba85f085bec2b0b36025b581e009a`，配置 SHA-256 为 `2908be92892933e22d254faae264367056277cb110fa9969abc670687445730f`。本项目全套 184 项测试及 Ruff 通过。配对的 OKTA 冻结提交为 `3f4f8785c6c9ca9d5a21e76d19573b894add6c85`。
+
 **本地冻结基线（2026-12-11）为 a+d+e、R1a 与 cluster_or_fill。** MRNA 的 5 封 L2 和 2 封后续失效提醒差异属于 R1a 修复的预期结果，全部早于部署。历史实际投递记录保持原样。两段回放新增的资格失效邮件分别为 1 封和 3 封。MRNA 的 20 个 L3 候选、13 次单腿入场和 26 张合约与 R0 一致，13 封独立 L3 邮件均在收盘发送。 [双项目冻结清单](../OKTA见顶预测/reports/okta_l3_round3/FREEZE.md) · [逐封核查](../OKTA见顶预测/reports/okta_l3_round3/README.md)
 
 下文保存 2026-12-09 截点、提交 `4812ae9` 的原交接说明。表中的分支、配置与测试数字均对应当时的 a+d+e 版本。 [原基线结果索引](reports/baseline/README.md)
