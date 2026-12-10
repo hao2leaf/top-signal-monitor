@@ -2,13 +2,26 @@
   "armed": false,
   "armed_signals": [],
   "armed_since": null,
+  "close_results": {
+    "2026-12-09": {
+      "alerts": {},
+      "close": 250.36000061035156,
+      "events": [],
+      "level": 0
+    }
+  },
   "current_level": 0,
+  "delivered": [],
+  "delivery_day": "2026-12-09",
   "fired_signals": {},
+  "internal_fired_l2": {},
   "invalidations": [],
-  "last_processed_date": null,
-  "last_run_utc": "2026-12-09T02:09:35.920972+00:00",
+  "last_processed_date": "2026-12-09",
+  "last_run_utc": "2026-12-10T03:41:16.180613+00:00",
+  "last_success_session": "2026-12-09",
   "level2_events": [],
   "monitoring_since": "2026-12-08",
+  "paper_l3": [],
   "provisional": [],
   "schema_version": 1,
   "signal_log": []
