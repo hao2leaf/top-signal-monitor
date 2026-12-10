@@ -33,6 +33,17 @@ def _week_key(index: pd.DatetimeIndex) -> pd.PeriodIndex:
     return index.to_period("W-FRI")
 
 
+def add_pivot_reference(frame):
+    # Each confirmation row refers to the earlier pivot date. Only yesterday's
+    # confirmed reference can be used at the next close.
+    frame = frame.copy()
+    frame["ref_price"] = frame.confirmed_swing_high.ffill().shift(1)
+    positions = pd.Series(np.arange(len(frame)), index=frame.index)
+    pivots = pd.to_datetime(frame.latest_swing_high_date)
+    frame["ref_age"] = positions - pivots.map(positions)
+    return frame
+
+
 def add_indicators(frame: pd.DataFrame, config: dict) -> pd.DataFrame:
     """Add causal daily and as-of-week indicators (no future bars are used)."""
     if frame.empty:
@@ -126,7 +137,7 @@ def add_indicators(frame: pd.DataFrame, config: dict) -> pd.DataFrame:
     result["swing_id"] = result["confirmed_swing_high_date"].ffill()
     result["swing_id"] = result["swing_id"].fillna(result.index[0].date().isoformat())
     result = _add_asof_week_indicators(result, int(settings.get("weekly_sma_period", 10)), int(settings.get("rsi_period", 14)))
-    return result
+    return add_pivot_reference(result)
 
 
 def _add_asof_week_indicators(frame: pd.DataFrame, sma_period: int, rsi_period: int) -> pd.DataFrame:

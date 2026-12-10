@@ -1,5 +1,6 @@
 {
   "armed": false,
+  "armed_last_hot": null,
   "armed_signals": [],
   "armed_since": null,
   "close_results": {
@@ -13,16 +14,797 @@
   "current_level": 0,
   "delivered": [],
   "delivery_day": "2026-12-09",
-  "fired_signals": {},
-  "internal_fired_l2": {},
+  "fired_signals": {
+    "C1": {
+      "date": "2026-11-16",
+      "level": 3,
+      "swing_id": "2026-11-09"
+    },
+    "C2": {
+      "date": "2026-05-19",
+      "level": 3,
+      "swing_id": "2026-05-11"
+    },
+    "C3": {
+      "date": "2026-11-20",
+      "level": 3,
+      "swing_id": "2026-11-09"
+    },
+    "O1": {
+      "date": "2026-11-04",
+      "level": 1,
+      "swing_id": "2026-10-21"
+    },
+    "O2": {
+      "date": "2026-11-04",
+      "level": 1,
+      "swing_id": "2026-10-21"
+    },
+    "O3": {
+      "date": "2026-10-09",
+      "level": 1,
+      "swing_id": "2026-09-02"
+    },
+    "O4": {
+      "date": "2026-06-29",
+      "level": 1,
+      "swing_id": "2026-06-04"
+    },
+    "O5": {
+      "date": "2026-09-11",
+      "level": 1,
+      "swing_id": "2026-09-02"
+    },
+    "T1": {
+      "date": "2021-07-20",
+      "level": 2,
+      "swing_id": "2021-06-30"
+    },
+    "T2": {
+      "date": "2026-09-04",
+      "level": 2,
+      "swing_id": "2026-08-19"
+    },
+    "T3": {
+      "date": "2026-09-04",
+      "level": 2,
+      "swing_id": "2026-08-19"
+    },
+    "T5": {
+      "date": "2026-11-16",
+      "level": 2,
+      "swing_id": "2026-11-09"
+    },
+    "T6": {
+      "date": "2026-11-05",
+      "level": 2,
+      "swing_id": "2026-10-21"
+    },
+    "T7": {
+      "date": "2026-11-05",
+      "level": 2,
+      "swing_id": "2026-10-21"
+    },
+    "T8": {
+      "date": "2026-11-16",
+      "level": 2,
+      "swing_id": "2026-11-09"
+    }
+  },
+  "internal_fired_l2": {
+    "T1": {
+      "date": "2021-07-20",
+      "level": 2,
+      "swing_id": "2021-06-30"
+    },
+    "T2": {
+      "date": "2026-09-04",
+      "level": 2,
+      "swing_id": "2026-08-19"
+    },
+    "T3": {
+      "date": "2026-09-04",
+      "level": 2,
+      "swing_id": "2026-08-19"
+    },
+    "T5": {
+      "date": "2026-11-16",
+      "level": 2,
+      "swing_id": "2026-11-09"
+    },
+    "T6": {
+      "date": "2026-11-05",
+      "level": 2,
+      "swing_id": "2026-10-21"
+    },
+    "T7": {
+      "date": "2026-11-05",
+      "level": 2,
+      "swing_id": "2026-10-21"
+    },
+    "T8": {
+      "date": "2026-11-16",
+      "level": 2,
+      "swing_id": "2026-11-09"
+    }
+  },
   "invalidations": [],
   "last_processed_date": "2026-12-09",
   "last_run_utc": "2026-12-10T03:41:16.180613+00:00",
   "last_success_session": "2026-12-09",
-  "level2_events": [],
+  "level2_events": [
+    {
+      "age_sessions": 3,
+      "date": "2020-01-16",
+      "internal_only": true,
+      "invalidated_date": "2020-01-22",
+      "signal_high": 21.8700008392334,
+      "signals": [
+        "T1"
+      ],
+      "status": "invalidated",
+      "swing_id": "2019-12-26"
+    },
+    {
+      "age_sessions": 9,
+      "date": "2020-01-28",
+      "internal_only": true,
+      "invalidated_date": "2020-02-10",
+      "signal_high": 23.5,
+      "signals": [
+        "T3"
+      ],
+      "status": "invalidated",
+      "swing_id": "2019-12-26"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2020-02-27",
+      "internal_only": true,
+      "signal_high": 36.0,
+      "signals": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "status": "expired",
+      "swing_id": "2020-02-10"
+    },
+    {
+      "age_sessions": 7,
+      "date": "2020-03-09",
+      "internal_only": true,
+      "invalidated_date": "2020-03-18",
+      "signal_high": 30.0,
+      "signals": [
+        "T2",
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2020-02-27"
+    },
+    {
+      "age_sessions": 4,
+      "date": "2020-03-10",
+      "internal_only": true,
+      "invalidated_date": "2020-03-16",
+      "signal_high": 25.940000534057617,
+      "signals": [
+        "T3"
+      ],
+      "status": "invalidated",
+      "swing_id": "2020-02-27"
+    },
+    {
+      "age_sessions": 2,
+      "date": "2020-04-09",
+      "internal_only": true,
+      "invalidated_date": "2020-04-14",
+      "signal_high": 32.91999816894531,
+      "signals": [
+        "T2",
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2020-03-19"
+    },
+    {
+      "age_sessions": 4,
+      "date": "2020-04-28",
+      "internal_only": true,
+      "invalidated_date": "2020-05-04",
+      "signal_high": 50.45000076293945,
+      "signals": [
+        "T3"
+      ],
+      "status": "invalidated",
+      "swing_id": "2020-04-21"
+    },
+    {
+      "age_sessions": 2,
+      "date": "2020-04-29",
+      "internal_only": true,
+      "invalidated_date": "2020-05-01",
+      "signal_high": 46.95000076293945,
+      "signals": [
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2020-04-21"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2020-05-26",
+      "internal_only": true,
+      "signal_high": 66.58999633789062,
+      "signals": [
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2020-05-18"
+    },
+    {
+      "age_sessions": 1,
+      "date": "2020-05-27",
+      "internal_only": true,
+      "invalidated_date": "2020-05-28",
+      "signal_high": 53.34000015258789,
+      "signals": [
+        "T5"
+      ],
+      "status": "invalidated",
+      "swing_id": "2020-05-18"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2020-07-23",
+      "internal_only": true,
+      "signal_high": 82.68000030517578,
+      "signals": [
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2020-06-25"
+    },
+    {
+      "age_sessions": 1,
+      "date": "2020-07-24",
+      "internal_only": true,
+      "invalidated_date": "2020-07-27",
+      "signal_high": 73.9000015258789,
+      "signals": [
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2020-07-17"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2020-12-01",
+      "internal_only": true,
+      "signal_high": 178.5,
+      "signals": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "status": "expired",
+      "swing_id": "2020-11-16"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2020-12-09",
+      "internal_only": true,
+      "signal_high": 170.8000030517578,
+      "signals": [
+        "T2"
+      ],
+      "status": "expired",
+      "swing_id": "2020-12-01"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2020-12-14",
+      "internal_only": true,
+      "signal_high": 163.76100158691406,
+      "signals": [
+        "T3"
+      ],
+      "status": "expired",
+      "swing_id": "2020-12-01"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2020-12-15",
+      "internal_only": true,
+      "signal_high": 157.27999877929688,
+      "signals": [
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2020-12-01"
+    },
+    {
+      "age_sessions": 1,
+      "date": "2020-12-16",
+      "internal_only": true,
+      "invalidated_date": "2020-12-17",
+      "signal_high": 141.33399963378906,
+      "signals": [
+        "T5",
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2020-12-09"
+    },
+    {
+      "age_sessions": 8,
+      "date": "2020-12-30",
+      "internal_only": true,
+      "invalidated_date": "2021-01-12",
+      "signal_high": 118.94100189208984,
+      "signals": [
+        "T3"
+      ],
+      "status": "invalidated",
+      "swing_id": "2020-12-09"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2021-02-09",
+      "internal_only": true,
+      "signal_high": 187.0,
+      "signals": [
+        "T7"
+      ],
+      "status": "expired",
+      "swing_id": "2021-01-29"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2021-02-17",
+      "internal_only": true,
+      "signal_high": 178.00999450683594,
+      "signals": [
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2021-02-08"
+    },
+    {
+      "age_sessions": 3,
+      "date": "2021-02-23",
+      "internal_only": true,
+      "invalidated_date": "2021-02-26",
+      "signal_high": 153.0,
+      "signals": [
+        "T5"
+      ],
+      "status": "invalidated",
+      "swing_id": "2021-02-08"
+    },
+    {
+      "age_sessions": 4,
+      "date": "2021-06-15",
+      "internal_only": true,
+      "invalidated_date": "2021-06-21",
+      "signal_high": 207.8500061035156,
+      "signals": [
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2021-06-07"
+    },
+    {
+      "age_sessions": 8,
+      "date": "2021-06-29",
+      "internal_only": true,
+      "invalidated_date": "2021-07-12",
+      "signal_high": 238.3999938964844,
+      "signals": [
+        "T6"
+      ],
+      "status": "invalidated",
+      "swing_id": "2021-06-07"
+    },
+    {
+      "age_sessions": 3,
+      "date": "2021-07-20",
+      "internal_only": true,
+      "invalidated_date": "2021-07-23",
+      "signal_high": 342.510009765625,
+      "signals": [
+        "T1"
+      ],
+      "status": "invalidated",
+      "swing_id": "2021-06-30"
+    },
+    {
+      "age_sessions": 1,
+      "date": "2021-08-02",
+      "internal_only": true,
+      "invalidated_date": "2021-08-03",
+      "signal_high": 365.6000061035156,
+      "signals": [
+        "T2"
+      ],
+      "status": "invalidated",
+      "swing_id": "2021-06-30"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2021-08-11",
+      "internal_only": true,
+      "signal_high": 453.7300109863281,
+      "signals": [
+        "T5",
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2021-06-30"
+    },
+    {
+      "age_sessions": 6,
+      "date": "2021-08-13",
+      "internal_only": true,
+      "invalidated_date": "2021-08-23",
+      "signal_high": 406.3200073242188,
+      "signals": [
+        "T3"
+      ],
+      "status": "invalidated",
+      "swing_id": "2021-06-30"
+    },
+    {
+      "age_sessions": 4,
+      "date": "2021-08-17",
+      "internal_only": true,
+      "invalidated_date": "2021-08-23",
+      "signal_high": 402.489990234375,
+      "signals": [
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2021-08-10"
+    },
+    {
+      "age_sessions": 2,
+      "date": "2021-08-30",
+      "internal_only": true,
+      "invalidated_date": "2021-09-01",
+      "signal_high": 389.0400085449219,
+      "signals": [
+        "T5"
+      ],
+      "status": "invalidated",
+      "swing_id": "2021-08-10"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2022-07-14",
+      "internal_only": true,
+      "signal_high": 170.86199951171875,
+      "signals": [
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2022-06-08"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2022-07-18",
+      "internal_only": true,
+      "signal_high": 172.72999572753906,
+      "signals": [
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2022-07-08"
+    },
+    {
+      "age_sessions": 8,
+      "date": "2022-07-22",
+      "internal_only": true,
+      "invalidated_date": "2022-08-03",
+      "signal_high": 171.10499572753906,
+      "signals": [
+        "T2"
+      ],
+      "status": "invalidated",
+      "swing_id": "2022-07-08"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2024-01-11",
+      "internal_only": true,
+      "signal_high": 108.61000061035156,
+      "signals": [
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2023-12-14"
+    },
+    {
+      "age_sessions": 9,
+      "date": "2024-01-16",
+      "internal_only": true,
+      "invalidated_date": "2024-01-29",
+      "signal_high": 104.30999755859376,
+      "signals": [
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2024-01-08"
+    },
+    {
+      "age_sessions": 2,
+      "date": "2024-05-14",
+      "internal_only": true,
+      "invalidated_date": "2024-05-16",
+      "signal_high": 129.94000244140625,
+      "signals": [
+        "T6"
+      ],
+      "status": "invalidated",
+      "swing_id": "2024-05-02"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2024-05-31",
+      "internal_only": true,
+      "signal_high": 158.12899780273438,
+      "signals": [
+        "T2",
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2024-05-02"
+    },
+    {
+      "age_sessions": 2,
+      "date": "2024-06-03",
+      "internal_only": true,
+      "invalidated_date": "2024-06-05",
+      "signal_high": 150.8000030517578,
+      "signals": [
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2024-05-24"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2025-07-23",
+      "internal_only": true,
+      "signal_high": 35.59000015258789,
+      "signals": [
+        "T6"
+      ],
+      "status": "expired",
+      "swing_id": "2025-07-10"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2025-07-28",
+      "internal_only": true,
+      "signal_high": 34.70000076293945,
+      "signals": [
+        "T2"
+      ],
+      "status": "expired",
+      "swing_id": "2025-07-10"
+    },
+    {
+      "age_sessions": 6,
+      "date": "2025-12-26",
+      "internal_only": true,
+      "invalidated_date": "2026-01-06",
+      "signal_high": 32.65999984741211,
+      "signals": [
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2025-11-12"
+    },
+    {
+      "age_sessions": 3,
+      "date": "2025-12-30",
+      "internal_only": true,
+      "invalidated_date": "2026-01-05",
+      "signal_high": 31.25,
+      "signals": [
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2025-12-22"
+    },
+    {
+      "age_sessions": 5,
+      "date": "2026-01-06",
+      "internal_only": true,
+      "invalidated_date": "2026-01-13",
+      "signal_high": 36.2599983215332,
+      "signals": [
+        "T6"
+      ],
+      "status": "invalidated",
+      "swing_id": "2025-12-22"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2026-01-30",
+      "internal_only": true,
+      "signal_high": 46.34000015258789,
+      "signals": [
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2026-01-22"
+    },
+    {
+      "age_sessions": 2,
+      "date": "2026-02-11",
+      "internal_only": true,
+      "invalidated_date": "2026-02-13",
+      "signal_high": 40.80500030517578,
+      "signals": [
+        "T5"
+      ],
+      "status": "invalidated",
+      "swing_id": "2026-01-22"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2026-03-04",
+      "internal_only": true,
+      "signal_high": 59.54999923706055,
+      "signals": [
+        "T6"
+      ],
+      "status": "expired",
+      "swing_id": "2026-01-22"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2026-03-05",
+      "internal_only": true,
+      "signal_high": 58.7400016784668,
+      "signals": [
+        "T7"
+      ],
+      "status": "expired",
+      "swing_id": "2026-01-22"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2026-03-12",
+      "internal_only": true,
+      "signal_high": 55.02000045776367,
+      "signals": [
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2026-03-04"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2026-07-10",
+      "internal_only": true,
+      "signal_high": 76.72200012207031,
+      "signals": [
+        "T2",
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2026-06-04"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2026-07-13",
+      "internal_only": true,
+      "signal_high": 69.55000305175781,
+      "signals": [
+        "T8"
+      ],
+      "status": "expired",
+      "swing_id": "2026-07-06"
+    },
+    {
+      "age_sessions": 8,
+      "date": "2026-09-04",
+      "internal_only": true,
+      "invalidated_date": "2026-09-17",
+      "signal_high": 154.69000244140625,
+      "signals": [
+        "T2",
+        "T3",
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2026-08-19"
+    },
+    {
+      "age_sessions": 1,
+      "date": "2026-09-10",
+      "internal_only": true,
+      "invalidated_date": "2026-09-11",
+      "signal_high": 137.1300048828125,
+      "signals": [
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2026-09-02"
+    },
+    {
+      "age_sessions": 3,
+      "date": "2026-10-06",
+      "internal_only": true,
+      "invalidated_date": "2026-10-09",
+      "signal_high": 212.22000122070312,
+      "signals": [
+        "T6"
+      ],
+      "status": "invalidated",
+      "swing_id": "2026-09-02"
+    },
+    {
+      "age_sessions": 1,
+      "date": "2026-10-28",
+      "internal_only": true,
+      "invalidated_date": "2026-10-29",
+      "signal_high": 218.16000366210935,
+      "signals": [
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2026-10-21"
+    },
+    {
+      "age_sessions": 2,
+      "date": "2026-11-05",
+      "internal_only": true,
+      "invalidated_date": "2026-11-09",
+      "signal_high": 261.0,
+      "signals": [
+        "T6",
+        "T7"
+      ],
+      "status": "invalidated",
+      "swing_id": "2026-10-21"
+    },
+    {
+      "age_sessions": 11,
+      "date": "2026-11-12",
+      "internal_only": true,
+      "signal_high": 245.3699951171875,
+      "signals": [
+        "T5"
+      ],
+      "status": "expired",
+      "swing_id": "2026-10-21"
+    },
+    {
+      "age_sessions": 6,
+      "date": "2026-11-16",
+      "internal_only": true,
+      "invalidated_date": "2026-11-24",
+      "signal_high": 220.59100341796875,
+      "signals": [
+        "T5",
+        "T8"
+      ],
+      "status": "invalidated",
+      "swing_id": "2026-11-09"
+    }
+  ],
   "monitoring_since": "2026-12-08",
   "paper_l3": [],
   "provisional": [],
+  "rule_replay": {
+    "from": "2020-01-02",
+    "rules": "a+d+e",
+    "through": "2026-12-09"
+  },
   "schema_version": 1,
   "signal_log": []
 }

@@ -8,6 +8,7 @@ from mrna_monitor.config import load_config
 from mrna_monitor.l2_diagnostic import (
     add_pivot_reference,
     arm_session,
+    baseline_config,
     new_codes,
     raw_reversals,
     replay_l2,
@@ -23,7 +24,7 @@ from mrna_monitor.l2_diagnostic_stats import (
 )
 from mrna_monitor.state import empty_state, process_close
 
-CFG = load_config(str(Path(__file__).resolve().parents[1] / "config.yaml"))
+CFG = baseline_config(load_config(str(Path(__file__).resolve().parents[1] / "config.yaml")))
 
 
 def bars(n=28):

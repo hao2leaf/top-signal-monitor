@@ -6,6 +6,7 @@ import pandas as pd
 
 from .heartbeat import write_json
 from .signals import (
+    arming_status,
     confirmation_signals,
     overheat_signals,
     regime_filter_status,
@@ -152,6 +153,7 @@ def _check_invalidations(frame: pd.DataFrame, index: int, state: dict, config: d
         state["armed"] = False
         state["armed_since"] = None
         state["armed_signals"] = []
+        state.pop("armed_last_hot", None)
     return notices
 
 
@@ -164,8 +166,13 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict, *,
         return []
     alerts = _check_invalidations(frame, index, state, config)
     overheat = overheat_signals(row, config["thresholds"])
-    required = int(config["thresholds"]["overheat"]["required_count"])
-    would_arm = bool(state.get("armed", False)) or len(overheat) >= required
+    would_arm, last_hot = arming_status(frame, index, state, overheat, config["thresholds"])
+    if "inactive_sessions" in config["thresholds"]["overheat"]:
+        if would_arm:
+            state["armed_last_hot"] = last_hot
+        else:
+            state.update(armed=False, armed_since=None, armed_signals=[])
+            state.pop("armed_last_hot", None)
     armed_since_for_eval = (
         state.get("armed_since") if state.get("armed", False)
         else session_date if would_arm
@@ -185,7 +192,7 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict, *,
     legacy = "drawdown_for_instruction" in confirmation_cfg and "min_high60_drawdown" not in confirmation_cfg
     split = config.get("regime_filter", {}).get("scope", "all_levels" if legacy else "l2_notifications") == "l2_notifications"
     if not regime_passes and not split:
-        level1 = overheat if not state.get("armed", False) and len(overheat) >= required else []
+        level1 = overheat if would_arm and not state.get("armed", False) else []
         level2 = reversal
         level3 = confirmation if int(state.get("current_level", 0)) >= 2 else []
         groups = {"level1": level1, "level2": level2, "level3": level3}
@@ -193,7 +200,7 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict, *,
         state["last_processed_date"] = session_date
         return alerts
 
-    if not state.get("armed", False) and len(overheat) >= required:
+    if would_arm and not state.get("armed", False):
         state["armed"] = True
         state["armed_since"] = session_date
         state["armed_signals"] = list(overheat)

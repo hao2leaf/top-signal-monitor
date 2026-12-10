@@ -29,6 +29,28 @@ def overheat_signals(row: pd.Series, thresholds: dict) -> list[str]:
     return found
 
 
+def arming_status(frame, index, state, overheat, thresholds):
+    rules = thresholds["overheat"]
+    hot = len(overheat) >= int(rules["required_count"])
+    armed = bool(state.get("armed"))
+    timeout = rules.get("inactive_sessions")
+    if timeout is None:
+        return armed or hot, None
+    row = frame.iloc[index]
+    if _num(row, "Close") < _num(row, "sma50"):
+        return False, None
+    if hot:
+        return True, frame.index[index].date().isoformat()
+    last_hot = state.get("armed_last_hot") or state.get("armed_since")
+    if not armed or not last_hot:
+        return False, None
+    # A date older than the lookback has at least the visible sessions as its age.
+    first = frame.index.searchsorted(pd.Timestamp(last_hot), side="right") - 1
+    if index - first >= int(timeout):
+        return False, None
+    return True, last_hot
+
+
 def reversal_signals(
     frame: pd.DataFrame, index: int, armed: bool, armed_since: str, thresholds: dict
 ) -> list[str]:
@@ -60,9 +82,13 @@ def reversal_signals(
     if _num(row, "Open") <= _num(prev, "Low") * (1.0 - float(rules["t5_gap_down"])) and close < _num(prev, "Low"):
         found.append("T5")
     last_swing_rsi = _num(row, "latest_swing_high_rsi")
-    if is_20d_high and math.isfinite(last_swing_rsi) and _num(row, "rsi14") <= last_swing_rsi - float(rules["t6_rsi_divergence"]):
+    age_limit = rules.get("t6_max_pivot_age")
+    recent_breakout = age_limit is None or (
+        0 < _num(row, "ref_age") <= age_limit and high > _num(row, "ref_price")
+    )
+    if recent_breakout and is_20d_high and math.isfinite(last_swing_rsi) and _num(row, "rsi14") <= last_swing_rsi - float(rules["t6_rsi_divergence"]):
         found.append("T6")
-    key_level = float(rules["key_level"])
+    key_level = float(rules["key_level"]) if "key_level" in rules else _num(row, "ref_price")
     if high > key_level and close < key_level * (1.0 - float(rules["t7_close_below_key_level"])):
         found.append("T7")
     date = frame.index[index].date().isoformat()
@@ -119,7 +145,7 @@ def regime_filter_status(row: pd.Series, config: dict):
 def evaluate_conditions(frame: pd.DataFrame, index: int, state: dict, config: dict) -> dict[str, list[str]]:
     row = frame.iloc[index]
     overheat = overheat_signals(row, config["thresholds"])
-    would_arm = state.get("armed", False) or len(overheat) >= int(config["thresholds"]["overheat"]["required_count"])
+    would_arm, _ = arming_status(frame, index, state, overheat, config["thresholds"])
     reversal = reversal_signals(
         frame,
         index,

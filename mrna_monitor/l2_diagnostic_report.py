@@ -8,7 +8,7 @@ from pathlib import Path
 import pandas as pd
 
 from .config import load_config
-from .l2_diagnostic import SCENARIOS, prepare, ranges, run_replays
+from .l2_diagnostic import SCENARIOS, baseline_config, prepare, ranges, run_replays
 from .l2_diagnostic_stats import (
     cluster_marks,
     comparisons,
@@ -34,6 +34,7 @@ def export(df, path):
 
 def compute(prices, cfg, out):
     out.mkdir(parents=True, exist_ok=True)
+    cfg = baseline_config(cfg)
     frame = prepare(prices, cfg)
     periods = ranges(cfg, frame.index[-1])
     study = cfg["backtest"]["study"]

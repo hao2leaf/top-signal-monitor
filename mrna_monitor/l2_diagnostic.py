@@ -6,7 +6,7 @@ from datetime import timedelta
 import numpy as np
 import pandas as pd
 
-from .indicators import add_indicators, mark_weekly_final_sessions
+from . import indicators
 from .runtime import _market_schedule
 from .signals import overheat_signals, regime_filter_status, reversal_signals
 from .state import (
@@ -17,6 +17,9 @@ from .state import (
     signal_swing_id,
 )
 from .study import market_groups
+
+# Public helper used by the original audit notebooks.
+add_pivot_reference = indicators.add_pivot_reference
 
 SCENARIOS = {
     "base": "现行规则",
@@ -51,20 +54,19 @@ def prepare(prices, cfg):
         | (bars.Volume < 0)
     ).any():
         raise ValueError("Inconsistent daily OHLCV")
-    frame = mark_weekly_final_sessions(add_indicators(bars, cfg), schedule)
+    frame = indicators.mark_weekly_final_sessions(indicators.add_indicators(bars, cfg), schedule)
     frame["trend"] = market_groups(frame)
-    return add_pivot_reference(frame)
-
-
-def add_pivot_reference(frame):
-    # Each confirmation row refers to the earlier pivot date. Only yesterday's
-    # confirmed reference can be used at the next close.
-    frame = frame.copy()
-    frame["ref_price"] = frame.confirmed_swing_high.ffill().shift(1)
-    positions = pd.Series(np.arange(len(frame)), index=frame.index)
-    pivots = pd.to_datetime(frame.latest_swing_high_date)
-    frame["ref_age"] = positions - pivots.map(positions)
     return frame
+
+
+def baseline_config(config):
+    """Configuration used for the six alternatives in the frozen pre-switch study."""
+    config = deepcopy(config)
+    rules = config["thresholds"]
+    rules["overheat"].pop("inactive_sessions", None)
+    rules["reversal"].pop("t6_max_pivot_age", None)
+    rules["reversal"].setdefault("key_level", 281.0)
+    return config
 
 
 def arm_session(scenario, state, i, day, last_hot, hot, below50):
