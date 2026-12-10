@@ -13,7 +13,7 @@ data:
   backtest_csv_fallback: data/MRNA.csv
 
 regime_filter:
-  scope: l2_notifications
+  scope: l2_notifications  # Annotate live L2 alerts; apply the gate in the filtered backtest.
   enabled: true
   min_sma50_premium: 0.30
   return_lookback_sessions: 60

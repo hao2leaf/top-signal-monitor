@@ -30,11 +30,11 @@ def candles():
 
 def test_hidden_l2_is_persisted_and_satisfies_next_l3_prerequisite(config):
     f, s = candles(), empty_state()
-    assert process_close(f, 1, s, config) == []
+    assert process_close(f, 1, s, config, filter_l2_for_backtest=True) == []
     assert s["level2_events"][0]["signals"] == ["T3"] and s["current_level"] == 2
-    assert process_close(f, 2, s, config) == []
-    assert [e["signals"] for e in process_close(f, 3, s, config)] == [["C1"]]
-    assert process_close(f, 3, s, config) == []
+    assert process_close(f, 2, s, config, filter_l2_for_backtest=True) == []
+    assert [e["signals"] for e in process_close(f, 3, s, config, filter_l2_for_backtest=True)] == [["C1"]]
+    assert process_close(f, 3, s, config, filter_l2_for_backtest=True) == []
 
 
 def test_l3_independent_of_current_regime_but_requires_internal_l2(config):
@@ -47,12 +47,12 @@ def test_l3_independent_of_current_regime_but_requires_internal_l2(config):
 
 def test_previously_hidden_l2_can_be_published_once(config):
     f, s = candles(), empty_state()
-    process_close(f, 1, s, config)
+    process_close(f, 1, s, config, filter_l2_for_backtest=True)
     f.iloc[2:, f.columns.get_loc("distance60")] = .02
     for col, val in {"Open": 110., "high52w": 90., "return60": .9}.items():
         f.iloc[2:, f.columns.get_loc(col)] = val
-    assert [e["type"] for e in process_close(f, 2, s, config)] == ["level2"]
-    assert process_close(f, 3, s, config) == []
+    assert [e["type"] for e in process_close(f, 2, s, config, filter_l2_for_backtest=True)] == ["level2"]
+    assert process_close(f, 3, s, config, filter_l2_for_backtest=True) == []
     assert len(s["level2_events"]) == len(s["published_l2"]) == 1
 
 

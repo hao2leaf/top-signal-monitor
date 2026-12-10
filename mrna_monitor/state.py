@@ -155,7 +155,8 @@ def _check_invalidations(frame: pd.DataFrame, index: int, state: dict, config: d
     return notices
 
 
-def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict) -> list[dict]:
+def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict, *,
+                  filter_l2_for_backtest: bool = False) -> list[dict]:
     """Apply one completed-session bar and return alert events."""
     row = frame.iloc[index]
     session_date = frame.index[index].date().isoformat()
@@ -220,7 +221,7 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict) ->
     public = new_reversal
     if split:
         public = []
-        if regime_passes:
+        if not filter_l2_for_backtest or regime_passes:
             public = _new_signals(state, reversal, swing_id, 2, session_date)
             if public:
                 state.setdefault("published_l2", []).append({

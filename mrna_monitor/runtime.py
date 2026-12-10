@@ -16,6 +16,7 @@ import pandas_market_calendars as mcal
 from .indicators import add_indicators, mark_weekly_final_sessions
 from .notifier import NotificationDispatcher
 from .provider import create_provider
+from .signals import regime_filter_status
 from .state import load_state, process_close, save_state
 
 LOGGER = logging.getLogger(__name__)
@@ -131,6 +132,34 @@ def _metrics_text(row: pd.Series) -> str:
     )
 
 
+def _l2_screen_text(row, config):
+    passed, metrics = regime_filter_status(row, config)
+    if not metrics["enabled"]:
+        return "L2 参考筛选已关闭"
+
+    def percent(value):
+        return "数据不足" if value is None else f"{value:.2%}"
+
+    def verdict(value):
+        return "通过" if value else "未通过"
+
+    settings = config["regime_filter"]
+    high_days = settings.get("high_lookback_sessions", 252)
+    high_label = "52 周" if high_days == 252 else f"{high_days} 个交易日"
+    return_days = settings.get("return_lookback_sessions", 60)
+    high = (
+        f"① 高点条件{verdict(metrics['near_52w_high'])}。"
+        f"距 {high_label}高点 {percent(metrics['distance_from_52w_high'])}，"
+        f"要求 ≤ {percent(metrics['max_distance_from_52w_high'])}。"
+    )
+    growth = (
+        f"② 涨幅条件{verdict(metrics['growth_ok'])}（两项满足其一）。"
+        f"相对 SMA50 为 {percent(metrics['sma50_premium'])}，要求 ≥ {percent(metrics['min_sma50_premium'])}。"
+        f"{return_days} 日涨幅为 {percent(metrics['return60'])}，要求 ≥ {percent(metrics['min_return'])}。"
+    )
+    return f"L2 参考筛选{verdict(passed)}\n{high}\n{growth}"
+
+
 def _alert_body(event: dict, row: pd.Series, config: dict, tag: str = "") -> str:
     titles = {
         "level1": "一级：ARMED（过热）",
@@ -151,6 +180,7 @@ def _alert_body(event: dict, row: pd.Series, config: dict, tag: str = "") -> str
             event.get("signal_date", ""), float(event["signal_high"]), event.get("age_sessions", 0)
         ))
     elif event["type"] == "level2":
+        lines.append(_l2_screen_text(row, config))
         high = float(event.get("signal_high", row["High"]))
         lines.append(f"失效价位: 收盘价 > ${high:.2f}")
     elif event["type"] == "level3" and tag != "【未成立】":

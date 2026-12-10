@@ -104,6 +104,9 @@ def regime_filter_status(row: pd.Series, config: dict):
     near_high = distance <= distance_max
     metrics = {
         "enabled": True,
+        "min_sma50_premium": premium_min,
+        "min_return": return_min,
+        "max_distance_from_52w_high": distance_max,
         "sma50_premium": premium if math.isfinite(premium) else None,
         "return60": return60 if math.isfinite(return60) else None,
         "distance_from_52w_high": distance if math.isfinite(distance) else None,

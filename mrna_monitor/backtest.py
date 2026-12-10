@@ -199,7 +199,7 @@ def replay(frame: pd.DataFrame, config: dict, regime_enabled: bool = True):
     state = empty_state()
     events = []
     for index in range(len(frame)):
-        alerts = process_close(frame, index, state, replay_config)
+        alerts = process_close(frame, index, state, replay_config, filter_l2_for_backtest=regime_enabled)
         row = frame.iloc[index]
         for event in alerts:
             if event.get("type") not in ("level1", "level2", "level3"):
