@@ -118,6 +118,7 @@ def test_test_notify_bypasses_state_and_market(config, monkeypatch):
 
 
 def test_three_slots_reconcile_one_l3_preview_from_hidden_l2(config, monkeypatch):
+    config["l3_alert_mode"] = "all"
     from mrna_monitor.state import save_state
 
     f, s = candles(), empty_state()

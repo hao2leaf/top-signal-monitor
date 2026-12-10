@@ -14,6 +14,7 @@ import pandas as pd
 import pandas_market_calendars as mcal
 
 from .indicators import add_indicators, mark_weekly_final_sessions
+from .l3_rules import l2_title, switches
 from .notifier import NotificationDispatcher
 from .provider import create_provider
 from .signals import regime_filter_status
@@ -184,7 +185,9 @@ def _alert_body(event: dict, row: pd.Series, config: dict, tag: str = "") -> str
         high = float(event.get("signal_high", row["High"]))
         lines.append(f"失效价位: 收盘价 > ${high:.2f}")
     elif event["type"] == "level3" and tag != "【未成立】":
-        low = float(row["Low"])
+        low = float(event.get("signal_low", row["Low"]))
+        if event.get("candidate_date"):
+            lines.append(f"候选日 {event['candidate_date']}，下一交易日开盘复核价差并记录。")
         lines.append(f"信号日最低价 ${low:.2f}，后续收盘低于该价时提醒「离场」。")
     lines.append("未验证，仅观察")
     if event.get("earnings"):
@@ -234,13 +237,22 @@ def _deliver(config, state, dispatcher, key, title, body, now):
 
 def run_monitor(config: dict, requested_mode: str = "auto", now: datetime | None = None,
                 trade_date: date | None = None) -> str:
-    if requested_mode not in ("auto", "close", "intraday", "health"):
+    if requested_mode not in ("auto", "close", "intraday", "health", "open"):
         raise ValueError(f"Unknown monitor mode: {requested_mode}")
     zone = ZoneInfo(config["market"]["timezone"])
     local = (now or datetime.now(zone)).astimezone(zone)
     today = local.date()
     path = config["state"]["path"]
     state = load_state(path)
+    if requested_mode == "open":
+        pending_mail = state.get("l3_mail_pending")
+        if not pending_mail or pending_mail["day"] != today.isoformat():
+            return "skipped"
+        session = _market_schedule(config, today, today)
+        if session.empty or local < session.iloc[0]["market_open"]:
+            return "skipped"
+        _process_session(config, state, NotificationDispatcher(config), "open", today, local)
+        return "open"
     cursor = state.get("last_processed_date")
     first = date.fromisoformat(config["schedule"]["first_trade_date"])
     start = date.fromisoformat(cursor) + timedelta(days=1) if cursor else first
@@ -292,14 +304,17 @@ def _process_session(config, state, dispatcher, mode, today, local, *, latest_cl
     if state.get("delivery_day") != day:
         state.update(delivery_day=day, delivered=[])
 
-    def send_once(key, title, body):
+    def send_once(key, title, body, *, smtp=None):
         if key not in state["delivered"]:
-            _deliver(config, state, dispatcher, f"{day}/{key}", title, body, local)
+            target = dispatcher if smtp is None else dispatcher.for_email(smtp)
+            if target is None:
+                return
+            _deliver(config, state, target, f"{day}/{key}", title, body, local)
             state["delivered"].append(key)
             stamp(state, local)
             save_state(path, state)
     try:
-        raw = _fetch_frame(config, mode, today)
+        raw = _fetch_frame(config, "intraday" if mode == "open" else mode, today)
     except Exception as exc:
         title = "盘中预判不可用" if mode == "intraday" else "数据异常"
         send_once("error:" + mode, "MRNA " + title, f"【{title}】{day} 获取行情失败：{exc}")
@@ -313,18 +328,48 @@ def _process_session(config, state, dispatcher, mode, today, local, *, latest_cl
         from .paper import mark_positions, prepare_entry
         from .path_options import add_path_features
         frame = add_path_features(frame, config)
+    def send_candidate_email(source, item, detail):
+        source_row = frame.loc[pd.Timestamp(source)]
+        source_codes = ", ".join(item["codes"])
+        body = (f"{source} 收盘 L3 {source_codes}，信号簇 {item['cluster']} 内第 {item['ordinal']} 次。\n"
+                f"{detail}。\n{_metrics_text(source_row)}")
+        send_once("L3-email/" + source, f"MRNA L3 {source} {detail}", body, smtp=True)
+
+    if state.get("l3_mail_pending"):
+        from .l3_mail import opening_mail
+        if opening_mail(state, frame, config, send_candidate_email):
+            stamp(state, local)
+            save_state(path, state)
+    if mode == "open":
+        return state
     idx = len(frame) - 1
     # Evaluate on a copy: partial bars never update confirmed history.
     proposed = deepcopy(state)
+    opts = switches(config)
+    delayed = bool(modern and opts and opts.confirmation_entry != "off")
+    if delayed and mode == "close":
+        from .rule_paper import fill_confirmed_open
+        fill_confirmed_open(proposed, frame, config, opts)
     try:
         low_exits = mark_positions(proposed, frame) if modern and mode == "close" else []
     except ValueError as exc:
         send_once("paper-data:" + mode, "MRNA 数据异常", f"【数据异常】{day} 模拟盘估值失败：{exc}")
         raise
-    events = process_close(frame, idx, proposed, config)
+    disarms = []
+    observer = {"on_sma200_disarm": disarms.append} if mode == "close" and config.get("level_reset_below_sma200") else {}
+    events = process_close(frame, idx, proposed, config, **observer)
     groups = _group_events(events)
+    formula_l3 = list(groups.get("level3", []))
     preview_ticket = None
-    if modern and groups.get("level3"):
+    planned_l3 = None
+    if delayed:
+        candidates = groups.pop("level3", [])
+        if mode == "close":
+            from .rule_paper import decide_pending
+            planned_l3 = decide_pending(proposed, frame, candidates, config, opts)
+            if planned_l3:
+                groups["level3"] = planned_l3["codes"]
+    elif modern and groups.get("level3"):
         if not prepare_entry(proposed, frame, groups["level3"], config):
             proposed["signal_log"].append({"date": day, "level": 3, "signals": groups["level3"], "status": proposed["paper_last_skip"]})
             del groups["level3"]
@@ -347,9 +392,20 @@ def _process_session(config, state, dispatcher, mode, today, local, *, latest_cl
                 earnings = upcoming_text(config["symbol"], day, path_cfg["earnings_window_days"])
             label = {"level2": "止盈/减仓提醒", "level3": "上升趋势回调买点",
                      "l3_exit": "离场", "invalidation": "L2 信号失效"}.get(kind, label)
+            if kind == "level3" and planned_l3:
+                label = "L3 入场确认 · 下一交易日开盘"
+                event.update(candidate_date=planned_l3["date"], signal_low=planned_l3["low"])
             event.update(label=label, earnings=earnings)
+        if kind == "level2" and opts and opts.label_l2_strength:
+            strength = next((e["strength"] for e in events if e.get("type") == kind and "strength" in e),
+                            next((p["l2_strength"] for p in previews if p.get("l2_strength")), None))
+            label = l2_title(strength)
+            event["label"] = label
         key = "/".join([tag, kind, str(event.get("signal_date", "")), *event["signals"]])
-        send_once(key, f"MRNA {tag}{label} {day}", _alert_body(event, frame.iloc[idx], config, tag))
+        smtp = None
+        if kind == "level3" and tag in ("【盘中预判】", "【未成立】") and config.get("l3_alert_mode") == "cluster_or_fill":
+            smtp = False
+        send_once(key, f"MRNA {tag}{label} {day}", _alert_body(event, frame.iloc[idx], config, tag), smtp=smtp)
     for event in low_exits:
         notify("l3_exit", event["signals"], "【收盘确认】", event)
     for kind, prior in previous.items():
@@ -381,10 +437,31 @@ def _process_session(config, state, dispatcher, mode, today, local, *, latest_cl
         if any(merged.values()):
             ticket = preview_ticket or next((p["paper_ticket"] for p in previews if p.get("paper_ticket")), None)
             state["provisional"] = [{"date": day, "groups": merged, "paper_ticket": ticket}]
+            if opts and opts.label_l2_strength:
+                strength = next((e.get("strength") for e in events if e["type"] == "level2"),
+                                next((p.get("l2_strength") for p in previews if p.get("l2_strength")), None))
+                if strength:
+                    state["provisional"][0]["l2_strength"] = strength
     else:
         for event in events:
             if event["type"] == "invalidation":
                 notify("invalidation", event["signals"], "【信号失效】", event)
+        for reset in disarms:
+            body = (f"{day} 收盘 ${reset['close']:.2f}，低于 SMA200 ${reset['sma200']:.2f}。"
+                    f"ARMED 始于 {reset['armed_since']}，清除前级别 {reset['level']}，收盘资格已清空。")
+            send_once("sma200-disarm", f"MRNA 资格失效（收破 SMA200） {day}", body, smtp=True)
+        mail_item = None
+        if modern and not delayed and formula_l3:
+            from .l3_mail import closing_mail
+
+            def email_candidate(source, item, detail):
+                # A filled native paper position already used the normal multi-channel notice.
+                if source == day and groups.get("level3"):
+                    return
+                send_candidate_email(source, item, detail)
+
+            paper_status = "filled" if groups.get("level3") else proposed.get("paper_last_skip", "")
+            mail_item = closing_mail(proposed, frame, config, formula_l3, paper_status, email_candidate)
         proposed["delivered"] = state["delivered"]
         if "partial_deliveries" in state:
             proposed["partial_deliveries"] = state["partial_deliveries"]
@@ -403,6 +480,13 @@ def _process_session(config, state, dispatcher, mode, today, local, *, latest_cl
         if latest_close:
             state.pop("close_lag_since", None)
         state.setdefault("close_results", {})[day] = result
+        if disarms:
+            result["sma200_disarm"] = disarms[0]
+        if mail_item:
+            result["l3_mail"] = mail_item
+            if mail_item.get("summary"):
+                from .l3_mail import save_digest
+                save_digest(state, Path(config["reports"]["directory"]) / "l3_daily_summary.md")
         LOGGER.info("收盘检查 %s：%s", day, result)
     state["last_success_session"] = day
     state.pop("outage_since", None)

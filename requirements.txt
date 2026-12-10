@@ -6,6 +6,7 @@ yfinance[repair]>=0.2.54,<1.0
 lxml>=5,<8
 pandas-market-calendars>=4.4,<6.0
 matplotlib>=3.8,<4.0
+plotly>=6,<7
 requests>=2.31,<3.0
 tzdata>=2024.1
 pytest>=8.0,<9.0

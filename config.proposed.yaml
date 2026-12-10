@@ -1,0 +1,10 @@
+extends: config.yaml
+l2_l3_variants:
+  enabled: true
+  eligibility_sessions: 0
+  adaptive_floor: 0.08
+  atr_multiple: 3.0
+  strong_pullback: false
+  confirmation_entry: 'off'
+  cluster_add: false
+  label_l2_strength: false

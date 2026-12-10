@@ -1,4 +1,6 @@
 symbol: MRNA
+level_reset_below_sma200: true
+l3_alert_mode: cluster_or_fill
 
 data:
   provider: yfinance
@@ -50,6 +52,71 @@ path_study:
   success: {min_ev_exclusive: 0.0, min_oos_win: 0.40, min_oos_ratio: 2.0, min_clean_ev_exclusive: 0.0}
 
 backtest:
+  variants:
+    enabled: false
+    as_of: '2026-12-09'
+    prices: reports/l2_diagnostics/prices.csv.gz
+    candidates: reports/l2_combined/l3_calls/l3_timed_signals.csv
+    reference_legs: reports/l2_combined/l3_calls/l3_timed_legs.csv
+    output: reports/variants
+    excluded_signal: '2026-08-07'
+    trim_winners: 2
+    neighborhood_quantile: 0.25
+    earnings_timing: data/MRNA_earnings_timing.csv
+    iv_factors: [1.0, 1.2, 1.5]
+    contract_shares: 100
+    expiry_modes: [monthly, weekly]
+    strike_steps: [2.5, 5]
+    entry_cooldown_days: [5, 10]
+    default_entry_cooldown_days: 10
+    A:
+      stop_refs: [low, low97, atr]
+      low_fraction: 0.97
+      atr_multiple: 1.5
+      add_filters: [stop, stop_sma20]
+    B:
+      dtes: [35, 45, 60]
+      moneyness: [0.95, 1.00, 1.03]
+      early_targets: [0.80, 1.00, 1.50]
+      max_calendar_days: 21
+    C:
+      dte: 45
+      moneyness: 1.00
+      first_targets: [0.50, 0.70, 1.00]
+      runner_targets: [2.00, 3.00]
+      trail_activations: [0.60, 1.00]
+      trail_drops: [0.40, 0.60]
+      runner_max_days: 25
+      add_modes: [none, after_first_profit]
+    D:
+      dtes: [35, 45]
+      widths: [0.10, 0.15, 0.20]
+      value_targets: [0.60, 0.75]
+      max_calendar_days: 21
+  timed_call:
+    add_after_calendar_days: 7
+    ignore_sessions_after_add: 3
+  # Earlier half-premium policy retained for the comparison report.
+  cluster_call:
+    min_elapsed_sessions: 3
+    max_elapsed_calendar_days: 7
+    restart_window_on_new_entry: true
+  call_addon:
+    otm_fraction: 0.03
+    add_from_day: 7
+    extension_days: 7
+    remaining_premium_fraction: 0.50
+  three_week_call:
+    dte_days: 21
+    profit_check_days: 14
+    otm_fractions: [0.0, 0.03, 0.05]
+    early_net_return: 1.50
+    alternative_early_net_return: 0.50
+    modeled_net_price_tick: 0.01
+  two_week_put:
+    dte_days: 14
+    min_hold_days: 7
+    otm_fractions: [0.0, 0.03]
   study:
     cluster_gap: 10
     holds: {L2: [20, 40, 60], L3: [5, 10, 20]}

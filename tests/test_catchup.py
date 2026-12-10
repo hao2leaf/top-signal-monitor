@@ -26,7 +26,7 @@ def monitor(tmp_path, monkeypatch):
     def fetch(_, mode, day):
         return pd.DataFrame({"Close": [103.0], "High": [106.0]}, index=pd.to_datetime([day]))
     monkeypatch.setattr(runtime, "_fetch_frame", fetch)
-    def close(frame, idx, state, _):
+    def close(frame, idx, state, _, **_observer):
         day = frame.index[idx].date().isoformat()
         state["last_processed_date"] = day
         return [{"type": "level2", "date": day, "signals": ["T3"]}]

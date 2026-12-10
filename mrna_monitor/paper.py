@@ -1,17 +1,16 @@
 """Only delivered, confirmed L3s become paper positions; backtests never seed this ledger."""
-import json
 from pathlib import Path
 
 import pandas as pd
 
+from .l3_rules import switches
 from .path_options import (
-    Rule,
     UnavailableContract,
     advance,
-    open_contract,
     quote,
     sessions,
 )
+from .rule_paper import admission, make_book
 
 
 def mark_positions(state, frame):
@@ -33,7 +32,7 @@ def mark_positions(state, frame):
             d = day.date().isoformat()
             if not book.get("low_breached") and row.Close < book["low"]:
                 book["low_breached"] = d
-                exits.append({"type": "l3_exit", "level": 3, "signals": book["signals"], "signal_date": book["date"],
+                exits.append({"type": "l3_exit", "level": 3, "signals": book["signals"], "signal_date": book.get("source_signal_date", book["date"]),
                                   "signal_low": book["low"], "breach_day": d})
             if book["status"] == "open":
                 remaining = (pd.Timestamp(book["expiry"]) - day).days
@@ -58,25 +57,23 @@ def cluster_for_signal(state, frame, gap):
 
 
 def prepare_entry(state, frame, signals, config):
-    cfg, study = config["path_study"], config["backtest"]["study"]
+    study = config["backtest"]["study"]
     cluster = cluster_for_signal(state, frame, study["cluster_gap"])
     ledger = state.setdefault("paper_l3", [])
-    if any((b["cluster"] == cluster and b["status"] == "open") or b["date"] == frame.index[-1].date().isoformat() for b in ledger):
-        state["paper_last_skip"] = "cluster_position_open"
-        return False
-    model = json.loads(Path(cfg["model_file"]).read_text(encoding="utf8"))
-    branch = "L3_slope_on" if cfg["require_positive_slope"] else "L3_slope_off"
-    selected = model["rules"].get(branch)
-    if not selected:
-        raise RuntimeError(f"No mature training sample/model for {branch}")
     day, row = frame.index[-1].date().isoformat(), frame.iloc[-1]
+    opts = switches(config)
+    gate = admission(ledger, cluster, day, {"date": day, "close": row.Close, "atr": row.get("atr14", 0)},
+                     bool(opts and opts.cluster_add))
+    if gate not in ("available", "additional"):
+        state["paper_last_skip"] = ("cluster_position_open" if not (opts and opts.cluster_add)
+                                    else gate)
+        return False
     try:
-        book = open_contract(day, row.Close, row.Low, row.rv20, Rule(**selected), model["iv"],
-                             model["pricing"], model["rate"])
+        book = make_book(day, row.Close, row.Low, row.rv20, config, cluster, signals)
     except UnavailableContract:
         state["paper_last_skip"] = "specified_spread_unavailable"
         return False
-    ledger.append(dict(book, cluster=cluster, signals=signals, marks=[], branch=branch, train_end=model["train_end"]))
+    ledger.append(book)
     return True
 
 

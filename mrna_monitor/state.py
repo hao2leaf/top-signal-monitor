@@ -5,6 +5,8 @@ from pathlib import Path
 import pandas as pd
 
 from .heartbeat import write_json
+from .l3_policy import reset_below_sma200
+from .l3_rules import depth_required, eligibility, strong_pullback, switches
 from .signals import (
     arming_status,
     confirmation_signals,
@@ -158,7 +160,7 @@ def _check_invalidations(frame: pd.DataFrame, index: int, state: dict, config: d
 
 
 def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict, *,
-                  filter_l2_for_backtest: bool = False) -> list[dict]:
+                  filter_l2_for_backtest: bool = False, on_sma200_disarm=None) -> list[dict]:
     """Apply one completed-session bar and return alert events."""
     row = frame.iloc[index]
     session_date = frame.index[index].date().isoformat()
@@ -185,7 +187,10 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict, *,
         armed_since_for_eval,
         config["thresholds"],
     )
+    opts = switches(config)
     confirmation = confirmation_signals(row, config["thresholds"])
+    if opts and opts.strong_pullback and strong_pullback(frame, index):
+        confirmation.append("C4")
     regime_passes, regime_metrics = regime_filter_status(row, config)
     swing_id = signal_swing_id(row, session_date)
     confirmation_cfg = config["thresholds"]["confirmation"]
@@ -197,6 +202,8 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict, *,
         level3 = confirmation if int(state.get("current_level", 0)) >= 2 else []
         groups = {"level1": level1, "level2": level2, "level3": level3}
         log_suppressed_signals(state, groups, swing_id, session_date, regime_metrics)
+        if config.get("level_reset_below_sma200", False):
+            reset_below_sma200(state, row["Close"], row.get("sma200", float("nan")), on_sma200_disarm)
         state["last_processed_date"] = session_date
         return alerts
 
@@ -224,6 +231,8 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict, *,
             "status": "active",
             "internal_only": split,
         }
+        if opts and opts.label_l2_strength:
+            event["strength"] = "强" if would_arm else "弱"
         state.setdefault("level2_events", []).append(event)
     public = new_reversal
     if split:
@@ -238,10 +247,25 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict, *,
         elif new_reversal:
             log_suppressed_signals(state, {"level2": new_reversal}, swing_id, session_date, regime_metrics)
     if public:
-        alerts.append({"type": "level2", "level": 2, "signals": public, "date": session_date, "swing_id": swing_id})
+        notice = {"type": "level2", "level": 2, "signals": public, "date": session_date, "swing_id": swing_id}
+        if opts and opts.label_l2_strength:
+            notice["strength"] = "强" if would_arm else "弱"
+        alerts.append(notice)
 
-    depth_ok = not split or row.get("distance60", float("nan")) >= confirmation_cfg.get("min_high60_drawdown", 0.15)
-    if int(state.get("current_level", 0)) >= 2 and depth_ok:
+    # Invalidation and original L2 grants happen first. A sub-SMA close then clears
+    # even a same-session grant, before any C code is consumed.
+    if config.get("level_reset_below_sma200", False) and reset_below_sma200(
+        state, row["Close"], row.get("sma200", float("nan")), on_sma200_disarm
+    ):
+        state["last_processed_date"] = session_date
+        return alerts
+
+    qualified = int(state.get("current_level", 0)) >= 2
+    if opts and opts.eligibility_sessions:
+        qualified = eligibility(frame, index, state, bool(new_reversal), opts.eligibility_sessions)
+    threshold = depth_required(row, confirmation_cfg.get("min_high60_drawdown", 0.15), opts)
+    depth_ok = not split or row.get("distance60", float("nan")) >= threshold
+    if qualified and depth_ok:
         path_cfg = config.get("path_study", {})
         if confirmation and path_cfg and (path_cfg.get("historical") or session_date >= path_cfg["effective_from"]):
             from .path_options import trend_ok

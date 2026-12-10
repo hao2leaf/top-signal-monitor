@@ -1,0 +1,5 @@
+# post-hoc，第一轮后登记
+# R1a：状态机漏洞修复
+extends: config.yaml
+l3_alert_mode: cluster_or_fill
+level_reset_below_sma200: true

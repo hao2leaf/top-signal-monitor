@@ -12,12 +12,15 @@ import pandas as pd
 import requests
 from matplotlib.patches import Rectangle
 
+from .call_addon_report import write_call_addon_study
 from .config import load_config
 from .indicators import add_indicators, mark_weekly_final_sessions
 from .path_options import add_path_features
 from .path_report import make_path_report
 from .provider import YFinanceProvider, normalize_daily
 from .runtime import _market_schedule, _retry_fetch
+from .short_calls import write_short_call_study
+from .short_puts import write_short_put_study
 from .signals import regime_filter_status
 from .state import empty_state, process_close
 from .study_report import fmt, table, write_study
@@ -484,6 +487,16 @@ def create_report(
     )
 
     lines = make_path_report(frame, variants, config, Path(output_path).parent)
+    write_short_put_study(frame, raw_events, config, Path(output_path).parent, source_note)
+    write_short_call_study(frame, raw_events, config, Path(output_path).parent, source_note)
+    write_call_addon_study(frame, raw_events, config, Path(output_path).parent, source_note)
+    lines += ["## 短期期权与信号图", "",
+              "[L3 按时间补仓与逐笔成交](l3_timed_calls.md)", "",
+              "[原 L3 跌破半价补仓对照](l3_cluster_calls.md)", "",
+              "[L3 不补仓 · 到期日开盘平仓与卖后高点](l3_open_exits.md)", "",
+              "[L3 次日开盘平仓与延期补仓](l3_call_addon.md)", "",
+              "[L3 三周期看涨期权逐笔回测](l3_three_week_calls.md)", "",
+              "[短期期权逐笔回测](l2_two_week_puts.md) · [可缩放的全部信号 K 线](mrna_signals.html) · [近期放大图](l2_recent.png)", ""]
     lines += write_study(frame, filtered_events, config)
     lines += ["## 各段实际使用的日线来源", ""]
     coverage = []
@@ -546,6 +559,13 @@ def create_report(
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Replay MRNA signals and write a Markdown report")
     parser.add_argument("--config", default="config.yaml")
+    option_studies = parser.add_mutually_exclusive_group()
+    option_studies.add_argument("--l3-cluster-only", action="store_true", help="Replay time-based L3 adds and the previous drawdown strategy")
+    option_studies.add_argument("--l3-open-only", action="store_true", help="Only replay open-only L3 calls and their post-exit highs")
+    option_studies.add_argument("--call-addon-only", action="store_true", help="Only replay next-open exits and the additional L3 call")
+    option_studies.add_argument("--short-calls-only", action="store_true", help="Only run the three-week L3 call study")
+    option_studies.add_argument("--short-puts-only", action="store_true", help="Only generate the two-week put study and zoomable charts")
+    parser.add_argument("--snapshot", help="Use this historical daily CSV directly and require coverage through --end")
     parser.add_argument("--output")
     parser.add_argument("--chart")
     parser.add_argument("--start", default=None, help="History start, including indicator warm-up; defaults to config")
@@ -561,7 +581,13 @@ def main(argv=None):
     start = date.fromisoformat(args.start) if args.start else date.fromisoformat(
         config.get("backtest", {}).get("warmup_start", "2018-10-01")
     )
-    frame, source_note, expected = fetch_history(config, start, end, args.input_csv)
+    if args.snapshot:
+        expected = _latest_completed_session(config, end)
+        path = Path(args.snapshot)
+        frame = _require_latest_row(_read_local_csv(path), expected, str(path))
+        source_note = f"本地日线快照 {path.as_posix()}"
+    else:
+        frame, source_note, expected = fetch_history(config, start, end, args.input_csv)
     if args.source_note:
         source_note += f"（备注：{args.source_note}）"
     frame = frame.loc[(frame.index >= pd.Timestamp(start)) & (frame.index <= pd.Timestamp(expected))]
@@ -572,6 +598,20 @@ def main(argv=None):
     frame = mark_weekly_final_sessions(frame, schedule)
     output = args.output or config["reports"]["backtest_markdown"]
     chart = args.chart or config["reports"]["backtest_chart"]
+    if args.short_puts_only or args.short_calls_only or args.call_addon_only or args.l3_open_only or args.l3_cluster_only:
+        config["path_study"]["historical"] = True
+        enriched = add_path_features(frame, config)
+        first = min(period["start"] for period in config["backtest"]["periods"])
+        events, _, _ = replay(enriched.loc[first:], config, regime_enabled=False)
+        if args.call_addon_only or args.l3_open_only or args.l3_cluster_only:
+            path = write_call_addon_study(enriched, events, config, Path(output).parent, source_note,
+                                          open_only=args.l3_open_only, cluster_only=args.l3_cluster_only)
+        elif args.short_calls_only:
+            path = write_short_call_study(enriched, events, config, Path(output).parent, source_note)
+        else:
+            path = write_short_put_study(enriched, events, config, Path(output).parent, source_note, args.chart)
+        print(path)
+        return 0
     summary = create_report(frame, config, output, chart, source_note, expected)
     print(f"Report: {output}")
     print(f"Chart: {chart}")

@@ -43,8 +43,10 @@ def sessions(year):
 
 
 @lru_cache(maxsize=4096)
-def expiry_session(day, dte):
+def expiry_session(day, dte, *, nearest_friday=False):
     target = pd.Timestamp(day) + pd.Timedelta(days=dte)
+    if nearest_friday:
+        target += pd.Timedelta(days=(4 - target.weekday() + 3) % 7 - 3)
     dates = sessions(target.year)
     pos = dates.searchsorted(target, side="right")
     return (dates[pos - 1] if pos else sessions(target.year - 1)[-1]).date().isoformat()

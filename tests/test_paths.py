@@ -30,6 +30,8 @@ def contract(tp="tp50", sl="signal_low", hold=10, kind="call"):
 
 def test_sma_gate_is_strict_and_optional_slope_does_not_consume_signal():
     config = load_config()
+    # Isolate the original slope gate from R1a's independent level reset.
+    config["level_reset_below_sma200"] = False
     config["path_study"]["require_positive_slope"] = True
     dates = pd.bdate_range("2026-12-09", periods=3)
     f = pd.DataFrame({"Close": [99., 101., 102.], "sma200": 100., "sma200_slope20": [1., 0., .1],
@@ -138,6 +140,7 @@ def test_published_l3_lifecycle(tmp_path, monkeypatch):
     from mrna_monitor import earnings, runtime
 
     config = load_config()
+    config["l3_alert_mode"] = "all"  # Exercise the full preview and retraction lifecycle.
     config["reports"]["directory"] = str(tmp_path)
     path = str(tmp_path / "state.json")
     config["state"]["path"] = path

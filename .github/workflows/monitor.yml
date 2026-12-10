@@ -1,6 +1,8 @@
 name: MRNA signal monitor
 on:
   schedule:
+    # The mail-only job checks the exchange open for both DST offsets.
+    - cron: "35 13,14 * * 1-5"
     - cron: "0,15,30 19 * * 1-5"
     - cron: "0,15,30 20 * * 1-5"
     - cron: "20,35,50 20 * * 1-5"
@@ -27,5 +29,5 @@ jobs:
     uses: ./.github/workflows/run-monitor.yml
     secrets: inherit
     with:
-      mode: ${{ inputs.test_notify && 'test' || 'auto' }}
+      mode: ${{ inputs.test_notify && 'test' || github.event.schedule == '35 13,14 * * 1-5' && 'open' || 'auto' }}
       trade_date: ${{ inputs.trade_date || '' }}

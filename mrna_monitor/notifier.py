@@ -2,6 +2,7 @@ import logging
 import os
 import smtplib
 import ssl
+from copy import copy
 from email.message import EmailMessage
 from urllib.parse import quote
 
@@ -59,6 +60,11 @@ class NotificationDispatcher:
                 else fields["port"] == "465"
             )
             self.sessions.append(("smtp", fields))
+
+    def for_email(self, smtp):
+        selected = copy(self)
+        selected.sessions = [item for item in self.sessions if (item[0] == "smtp") == smtp]
+        return selected if selected.sessions else None
 
     def send(self, title: str, body: str, *, require_all: bool = False, already_sent=(), on_sent=None) -> bool:
         if not self.sessions:

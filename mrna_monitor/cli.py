@@ -11,7 +11,7 @@ from .runtime import run_monitor
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Deterministic MRNA top-signal monitor")
     parser.add_argument("--config", default="config.yaml")
-    parser.add_argument("--mode", choices=("auto", "intraday", "close", "health"), default="auto")
+    parser.add_argument("--mode", choices=("auto", "intraday", "close", "health", "open"), default="auto")
     parser.add_argument("--trade-date", type=date.fromisoformat, help="Process missing closes through YYYY-MM-DD")
     parser.add_argument("--test-notify", action="store_true", help="Test configured channels without accessing state")
     parser.add_argument("--log-level", default="INFO")
