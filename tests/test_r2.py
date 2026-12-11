@@ -5,6 +5,7 @@ from unittest.mock import Mock
 import numpy as np
 import pandas as pd
 import pytest
+import yaml
 
 from mrna_monitor.cli import ROOT, config_at, run
 from mrna_monitor.engine import prior_above_count, replay
@@ -50,6 +51,26 @@ def test_saturday_beijing_boundary():
     assert report_friday(datetime(2026,12,12,2,17,tzinfo=timezone.utc)) == date(2026,12,11)
 
 
+def test_preview_subset_is_independent_of_watchlist_and_cannot_send(tmp_path, monkeypatch, capsys):
+    import mrna_monitor.cli as cli
+    cfg = config_at(ROOT)
+    cfg["symbols"] = ["EXAMPLE"]
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(cfg), encoding="utf8")
+    stamp = datetime(2026,12,12,2,17,tzinfo=timezone.utc)
+    seen = []
+    def fake_prices(root, symbol, *args, **kwargs):
+        seen.append(symbol)
+        return object()
+    days = pd.bdate_range("2026-12-07","2026-12-11")
+    monkeypatch.setattr(cli, "prices", fake_prices)
+    monkeypatch.setattr(cli, "replay", lambda *args: {str(d.date()): {"close": 20., "events": []} for d in days})
+    path = tmp_path / "state.json"
+    run(tmp_path, path, "weekly-preview", stamp, selected_symbols=["PANW"])
+    assert seen == ["PANW"] and "PANW　本周" in capsys.readouterr().out and not path.exists()
+    with pytest.raises(ValueError, match="只适用于"):
+        run(tmp_path, path, "weekly", stamp, selected_symbols=["PANW"])
+
+
 def test_quiet_week_one_smtp_message_all_symbols_and_no_preview_in_week(tmp_path, cfg, schedule):
     path = tmp_path/"state.json"
     state = load_state(path)
@@ -58,9 +79,10 @@ def test_quiet_week_one_smtp_message_all_symbols_and_no_preview_in_week(tmp_path
     for s in cfg["symbols"]:
         record(state, s, {d: {"close":123., "events":[]} for d in days}, seed=True)
     # A provisional notice alone must not enter the weekly close counts.
-    state["symbols"]["MRNA"]["preview"]["2026-11-27"] = {"L3":["C3"]}
+    state["symbols"][cfg["symbols"][0]]["preview"]["2026-11-27"] = {"L3":["C3"]}
     title, body = weekly_summary(cfg["symbols"], state, schedule, date(2026,11,27))
-    assert body.count("本周无 L2、L3 收盘信号。") == 3 and body.count("4/4") == 3
+    assert body.count("本周无 L2、L3 收盘信号。") == len(cfg["symbols"])
+    assert body.count("4/4") == len(cfg["symbols"])
     class Mail:
         count = 0
         def for_email(self, only):
@@ -82,10 +104,11 @@ def test_quiet_week_one_smtp_message_all_symbols_and_no_preview_in_week(tmp_path
 def test_weekly_lists_events_and_distinguishes_missing_data(tmp_path, cfg, schedule):
     state = load_state(tmp_path/"s.json")
     event = {"kind":"L3","codes":["C1"],"above":5,"low":9.,"cluster":"2026-12-07"}
-    record(state,"MRNA",{"2026-12-07":{"close":10.,"events":[event]}},seed=True)
+    first = cfg["symbols"][0]
+    record(state,first,{"2026-12-07":{"close":10.,"events":[event]}},seed=True)
     _, body = weekly_summary(cfg["symbols"],state,schedule,date(2026,12,11))
-    assert "MRNA　已核实交易日 L2 0 次，L3 1 次" in body
-    assert "2026-12-07　L3 C1" in body and body.count("行情待核实") == 3
+    assert f"{first}　已核实交易日 L2 0 次，L3 1 次" in body
+    assert "2026-12-07　L3 C1" in body and body.count("行情待核实") == len(cfg["symbols"])
     assert "本周无 L2、L3" not in body
 
 
@@ -116,7 +139,10 @@ def test_prior_state_does_not_mix_symbols_or_confirm_failed_previews(tmp_path):
 def test_saturday_entry_point_refreshes_and_dispatches_even_with_zero_signals(tmp_path, monkeypatch):
     import mrna_monitor.cli as cli
     root = tmp_path
-    (root/"config.yaml").write_text((ROOT/"config.yaml").read_text(encoding="utf8"),encoding="utf8")
+    cfg = config_at(ROOT)
+    if "EXAMPLE" not in cfg["symbols"]:
+        cfg["symbols"].append("EXAMPLE")
+    (root/"config.yaml").write_text(yaml.safe_dump(cfg), encoding="utf8")
     days = pd.bdate_range("2026-12-07","2026-12-11")
     monkeypatch.setattr(cli,"prices",lambda *a,**kw: object())
     monkeypatch.setattr(cli,"replay",lambda *a: {str(d.date()):{"close":10.,"events":[]} for d in days})
@@ -126,4 +152,7 @@ def test_saturday_entry_point_refreshes_and_dispatches_even_with_zero_signals(tm
     stamp = datetime(2026,12,12,2,17,tzinfo=timezone.utc)
     for _ in range(2):
         run(root, root/"state.json", "weekly", stamp, dispatcher=dispatcher)
-    assert smtp.send.call_count == 1 and smtp.send.call_args.args[1].count("本周无 L2、L3 收盘信号。") == 3
+    assert smtp.send.call_count == 1
+    body = smtp.send.call_args.args[1]
+    assert body.count("本周无 L2、L3 收盘信号。") == len(cfg["symbols"])
+    assert "EXAMPLE　本周 L2 0 次，L3 0 次" in body

@@ -15,19 +15,27 @@ from .service import flush, load_state, provisional, queue, record, report_frida
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def validate_symbols(symbols):
+    if not isinstance(symbols, list) or not symbols or any(
+        not isinstance(s, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]{0,14}", s) for s in symbols
+    ) or len(set(symbols)) != len(symbols):
+        raise ValueError("symbols 应为互不重复的美股代码列表")
+
+
 def config_at(root):
     config = yaml.safe_load((root / "config.yaml").read_text(encoding="utf8"))
-    symbols = config["symbols"]
-    if not isinstance(symbols, list) or not symbols or len(set(symbols)) != len(symbols) or any(
-        not isinstance(s, str) or not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]{0,14}", s) for s in symbols
-    ):
-        raise ValueError("symbols 应为互不重复的美股代码列表")
+    validate_symbols(config["symbols"])
     return config
 
 
-def run(root, state_path, mode, now, *, requested=None, offline=False, dispatcher=None):
+def run(root, state_path, mode, now, *, requested=None, offline=False, dispatcher=None, selected_symbols=None):
     config = config_at(root)
     symbols = config["symbols"]
+    if selected_symbols is not None:
+        if mode not in ("backtest", "weekly-preview"):
+            raise ValueError("--symbols 只适用于 backtest 或 weekly-preview")
+        validate_symbols(selected_symbols)
+        symbols = selected_symbols
     if dispatcher is None:
         dispatcher = NotificationDispatcher(config)
     if mode == "check-smtp":
@@ -125,6 +133,7 @@ def main():
     parser = argparse.ArgumentParser(description="美股 R2 预警与周报")
     parser.add_argument("--mode", choices=("auto","close","intraday","health","weekly","weekly-preview","backtest","seed","check-smtp","test"), default="auto")
     parser.add_argument("--trade-date", type=date.fromisoformat)
+    parser.add_argument("--symbols", nargs="+", help="本次回放或预览要读取的美股代码")
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--test-notify", action="store_true")
     parser.add_argument("--state", type=Path, default=ROOT/"state.json")
@@ -137,7 +146,7 @@ def main():
         parser.error("渠道测试与指定补跑日期须分别执行")
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     run(ROOT, args.state, "test" if args.test_notify else args.mode, datetime.now(timezone.utc),
-        requested=args.trade_date, offline=args.offline)
+        requested=args.trade_date, offline=args.offline, selected_symbols=args.symbols)
 
 
 if __name__ == "__main__":

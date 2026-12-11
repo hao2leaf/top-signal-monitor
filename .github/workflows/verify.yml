@@ -23,7 +23,7 @@ jobs:
       - name: Verify archived MRNA equity timing against the frozen daily bars
         run: python research/verify_r1a.py
       - name: Render a recent complete trading week offline
-        run: python -m mrna_monitor.cli --mode weekly-preview --offline --trade-date 2026-12-04
+        run: python -m mrna_monitor.cli --mode weekly-preview --offline --trade-date 2026-12-04 --symbols MRNA CRWD PANW
       - name: Verify weekly SMTP configuration without sending mail
         if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
         env:

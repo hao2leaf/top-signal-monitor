@@ -18,6 +18,8 @@
 
 在 [config.yaml](config.yaml) 的 `symbols` 列表末尾添加一行美股代码并合并到默认分支，例如 `- OKTA`。下一次运行自动抓取该标的的美元常规时段日线、计算指标、建立独立的记录，并纳入当周邮件。首次加入时只向外提醒最近一个已收盘日的新信号。能取得的本周历史信号会计入周报。
 
+可先执行 `python -m mrna_monitor.cli --mode backtest --symbols OKTA` 单独回放新代码。`backtest` 和 `weekly-preview` 接受临时的 `--symbols` 清单，线上发送使用已提交的配置。
+
 ## 本地复核
 
 使用 Python 3.11 和仓库根目录执行以下命令。第一组命令用仓内快照生成逐日信号与可拖动、缩放的 K 线图，也可直接下载下表的 HTML 在浏览器打开。
@@ -25,8 +27,8 @@
 ```bash
 python -m pip install -r requirements.txt
 python -m pytest -q
-python -m mrna_monitor.cli --mode backtest --offline --trade-date 2026-12-09
-python -m mrna_monitor.cli --mode weekly-preview --offline --trade-date 2026-12-04
+python -m mrna_monitor.cli --mode backtest --offline --trade-date 2026-12-09 --symbols MRNA CRWD PANW
+python -m mrna_monitor.cli --mode weekly-preview --offline --trade-date 2026-12-04 --symbols MRNA CRWD PANW
 ```
 
 | 标的 | 2020-01-01 至 2026-12-09 收盘 L2 | 收盘 L3 | 历史报告 |
