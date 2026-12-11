@@ -6,35 +6,8 @@
   "last_session": "2026-12-09",
   "oos_start": "2023-01-01",
   "currency": "USD",
-  "shares_per_contract": 100,
   "gap_date": "2026-08-19",
   "gap_cluster": "2026-07-17",
-  "source_files": {
-    "prices": {
-      "path": "reports/l2_diagnostics/prices.csv.gz",
-      "sha256": "f2aadac9db6f35dafb82c52cb44db4ab62f687be9866b4976e629c8f3359a750"
-    },
-    "spread_model": {
-      "path": "reports/trained_paths.json",
-      "sha256": "cf5fb2e1adbbfc2e24d1a740473cef6922279607797995672f8dfc6aba26a7ec"
-    },
-    "candidates": {
-      "path": "reports/l2_combined/l3_calls/l3_timed_signals.csv",
-      "sha256": "8b910a4208c450a500e9879fac98f0921853b5e87cc174c9cf432dc61e631022"
-    },
-    "contracts": {
-      "path": "reports/l2_combined/l3_calls/l3_timed_legs.csv",
-      "sha256": "38a96ee3cb507f92d28518669b135e7e883ac23290415ba5d461eb79cfc2e8e2"
-    },
-    "daily_gates": {
-      "path": "reports/l2_l3_variants/blocker_attribution.csv",
-      "sha256": "dea71972d8ff79887cfe2b24b67efc32a50007a2f4e9ef6bb7551072b833b893"
-    },
-    "scope_metrics": {
-      "path": "reports/l2_l3_variants/variant_summary.csv",
-      "sha256": "f57b248fe36f40b9a73deda21bdac5ad16f944e733da394284f01e49d87b7969"
-    }
-  },
   "daily_diagnostics": {
     "sessions": 1744,
     "l2_dates": 56,
@@ -42,97 +15,40 @@
     "level_first": 478,
     "level_only": 163
   },
+  "source_files": {
+    "prices": {
+      "path": "reports/l2_diagnostics/prices.csv.gz",
+      "sha256": "f2aadac9db6f35dafb82c52cb44db4ab62f687be9866b4976e629c8f3359a750"
+    }
+  },
   "summary": {
     "full": {
       "candidates": 20,
-      "candidate_clusters": 12,
-      "paper_spread_records": 13,
-      "call_entries": 13,
-      "addons": 13,
-      "contracts": 26,
-      "winning_signals": 8,
-      "win_rate": 0.6153846153846154,
-      "capital_usd": 24004.7171134,
-      "net_pnl_usd": 21989.71295138,
-      "roi": 0.9160579917478416
+      "candidate_clusters": 12
     },
     "train": {
       "candidates": 7,
-      "candidate_clusters": 6,
-      "paper_spread_records": 6,
-      "call_entries": 6,
-      "addons": 6,
-      "contracts": 12,
-      "winning_signals": 3,
-      "win_rate": 0.5,
-      "capital_usd": 15651.79031024,
-      "net_pnl_usd": 1260.47307827,
-      "roi": 0.08053219812456786
+      "candidate_clusters": 6
     },
     "oos": {
       "candidates": 13,
-      "candidate_clusters": 6,
-      "paper_spread_records": 7,
-      "call_entries": 7,
-      "addons": 7,
-      "contracts": 14,
-      "winning_signals": 5,
-      "win_rate": 0.7142857142857143,
-      "capital_usd": 8352.92680316,
-      "net_pnl_usd": 20729.23987311,
-      "roi": 2.481673832609886
+      "candidate_clusters": 6
     },
     "full_ex_aug07": {
       "candidates": 19,
-      "candidate_clusters": 12,
-      "paper_spread_records": 12,
-      "call_entries": 12,
-      "addons": 12,
-      "contracts": 24,
-      "winning_signals": 7,
-      "win_rate": 0.5833333333333334,
-      "capital_usd": 23293.70781073,
-      "net_pnl_usd": 5326.61031019,
-      "roi": 0.22867163757133635
+      "candidate_clusters": 12
     },
     "full_ex_gap_cluster": {
       "candidates": 17,
-      "candidate_clusters": 11,
-      "paper_spread_records": 11,
-      "call_entries": 11,
-      "addons": 11,
-      "contracts": 22,
-      "winning_signals": 7,
-      "win_rate": 0.6363636363636364,
-      "capital_usd": 22278.23666311,
-      "net_pnl_usd": 5637.93263958,
-      "roi": 0.25306907026943715
+      "candidate_clusters": 11
     },
     "oos_ex_aug07": {
       "candidates": 12,
-      "candidate_clusters": 6,
-      "paper_spread_records": 6,
-      "call_entries": 6,
-      "addons": 6,
-      "contracts": 12,
-      "winning_signals": 4,
-      "win_rate": 0.6666666666666666,
-      "capital_usd": 7641.91750049,
-      "net_pnl_usd": 4066.13723192,
-      "roi": 0.5320833719623489
+      "candidate_clusters": 6
     },
     "oos_ex_gap_cluster": {
       "candidates": 10,
-      "candidate_clusters": 5,
-      "paper_spread_records": 5,
-      "call_entries": 5,
-      "addons": 5,
-      "contracts": 10,
-      "winning_signals": 4,
-      "win_rate": 0.8,
-      "capital_usd": 6626.44635287,
-      "net_pnl_usd": 4377.45956131,
-      "roi": 0.6606043915847118
+      "candidate_clusters": 5
     }
   },
   "signals": [
@@ -142,34 +58,7 @@
       "codes": [
         "C1"
       ],
-      "close": 19.8799991608,
-      "call_entered": true,
-      "call_decision": "首个信号",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2020-02-07",
-        "exit": "2020-02-10",
-        "expiry": "2020-02-27",
-        "strike": 20.383700943,
-        "capital_usd": 116.21989582900001,
-        "net_pnl_usd": 243.281250617,
-        "roi": 2.09328401889,
-        "exit_reason": "提前止盈"
-      },
-      "addon": {
-        "entry": "2020-02-14",
-        "exit": "2020-02-27",
-        "expiry": "2020-03-05",
-        "strike": 19.8481004715,
-        "capital_usd": 193.818727196,
-        "net_pnl_usd": 1330.85099698,
-        "roi": 6.86647268936,
-        "exit_reason": "提前止盈"
-      },
-      "capital_usd": 310.03862302,
-      "net_pnl_usd": 1574.1322476,
-      "roi": 5.077213387927058
+      "close": 19.8799991608
     },
     {
       "date": "2020-03-13",
@@ -178,34 +67,7 @@
         "C1",
         "C3"
       ],
-      "close": 21.2999992371,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2020-03-16",
-        "exit": "2020-03-31",
-        "expiry": "2020-04-03",
-        "strike": 24.4728002357,
-        "capital_usd": 399.18060459000003,
-        "net_pnl_usd": 198.903113942,
-        "roi": 0.49827850265,
-        "exit_reason": "满14天后盈利"
-      },
-      "addon": {
-        "entry": "2020-03-23",
-        "exit": "2020-04-09",
-        "expiry": "2020-04-09",
-        "strike": 29.571299057,
-        "capital_usd": 546.821333876,
-        "net_pnl_usd": -263.535507323,
-        "roi": -0.481940793083,
-        "exit_reason": "到期日开盘"
-      },
-      "capital_usd": 946.00193847,
-      "net_pnl_usd": -64.63239338,
-      "roi": -0.06832162890258488
+      "close": 21.2999992371
     },
     {
       "date": "2020-05-27",
@@ -213,34 +75,7 @@
       "codes": [
         "C1"
       ],
-      "close": 52.1800003052,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2020-05-28",
-        "exit": "2020-06-16",
-        "expiry": "2020-06-17",
-        "strike": 55.105,
-        "capital_usd": 802.1986786130001,
-        "net_pnl_usd": 266.06179671,
-        "roi": 0.331665713001,
-        "exit_reason": "满14天后盈利"
-      },
-      "addon": {
-        "entry": "2020-06-04",
-        "exit": "2020-06-24",
-        "expiry": "2020-06-24",
-        "strike": 63.4583006287,
-        "capital_usd": 952.0953454560001,
-        "net_pnl_usd": -913.656284517,
-        "roi": -0.959626878629,
-        "exit_reason": "到期日开盘"
-      },
-      "capital_usd": 1754.29402407,
-      "net_pnl_usd": -647.59448781,
-      "roi": -0.36914820373436363
+      "close": 52.1800003052
     },
     {
       "date": "2020-12-30",
@@ -248,34 +83,7 @@
       "codes": [
         "C1"
       ],
-      "close": 111.129997253,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2020-12-31",
-        "exit": "2021-01-15",
-        "expiry": "2021-01-20",
-        "strike": 113.866503143,
-        "capital_usd": 981.010796523,
-        "net_pnl_usd": 615.833546008,
-        "roi": 0.627754096276,
-        "exit_reason": "满14天后盈利"
-      },
-      "addon": {
-        "entry": "2021-01-07",
-        "exit": "2021-01-22",
-        "expiry": "2021-01-27",
-        "strike": 123.702998428,
-        "capital_usd": 1048.87970858,
-        "net_pnl_usd": 35.9316030796,
-        "roi": 0.0342571248024,
-        "exit_reason": "满14天后盈利"
-      },
-      "capital_usd": 2029.8905051,
-      "net_pnl_usd": 651.76514909,
-      "roi": 0.32108389464806547
+      "close": 111.129997253
     },
     {
       "date": "2020-12-31",
@@ -283,16 +91,7 @@
       "codes": [
         "C3"
       ],
-      "close": 104.470001221,
-      "call_entered": false,
-      "call_decision": "前首仓尚未到补仓日",
-      "paper_spread_recorded": false,
-      "paper_gate": "同簇有未平仓",
-      "base": null,
-      "addon": null,
-      "capital_usd": 0.0,
-      "net_pnl_usd": 0.0,
-      "roi": null
+      "close": 104.470001221
     },
     {
       "date": "2021-02-23",
@@ -300,34 +99,7 @@
       "codes": [
         "C1"
       ],
-      "close": 150.169998169,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2021-02-24",
-        "exit": "2021-03-16",
-        "expiry": "2021-03-16",
-        "strike": 154.922303772,
-        "capital_usd": 1129.58385185,
-        "net_pnl_usd": -1129.35683127,
-        "roi": -0.999799022815,
-        "exit_reason": "到期日开盘"
-      },
-      "addon": {
-        "entry": "2021-03-03",
-        "exit": "2021-03-23",
-        "expiry": "2021-03-23",
-        "strike": 150.472696228,
-        "capital_usd": 945.4242548190001,
-        "net_pnl_usd": -931.789102814,
-        "roi": -0.985577742547,
-        "exit_reason": "到期日开盘"
-      },
-      "capital_usd": 2075.00810667,
-      "net_pnl_usd": -2061.14593408,
-      "roi": -0.993319460998515
+      "close": 150.169998169
     },
     {
       "date": "2021-08-20",
@@ -335,34 +107,7 @@
       "codes": [
         "C1"
       ],
-      "close": 382.980010986,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2021-08-23",
-        "exit": "2021-09-10",
-        "expiry": "2021-09-10",
-        "strike": 402.050196228,
-        "capital_usd": 4349.31779366,
-        "net_pnl_usd": 1455.82979393,
-        "roi": 0.334726010606,
-        "exit_reason": "满14天后盈利"
-      },
-      "addon": {
-        "entry": "2021-08-30",
-        "exit": "2021-09-15",
-        "expiry": "2021-09-17",
-        "strike": 380.07,
-        "capital_usd": 4187.23931925,
-        "net_pnl_usd": 352.118702926,
-        "roi": 0.0840932834449,
-        "exit_reason": "满14天后盈利"
-      },
-      "capital_usd": 8536.55711291,
-      "net_pnl_usd": 1807.94849686,
-      "roi": 0.21178895343203466
+      "close": 382.980010986
     },
     {
       "date": "2026-02-06",
@@ -370,34 +115,7 @@
       "codes": [
         "C1"
       ],
-      "close": 41.0099983215,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2026-02-09",
-        "exit": "2026-02-24",
-        "expiry": "2026-02-27",
-        "strike": 42.3020996857,
-        "capital_usd": 382.573349498,
-        "net_pnl_usd": 366.26610797,
-        "roi": 0.957374862756,
-        "exit_reason": "满14天后盈利"
-      },
-      "addon": {
-        "entry": "2026-02-17",
-        "exit": "2026-02-27",
-        "expiry": "2026-03-06",
-        "strike": 43.5483987427,
-        "capital_usd": 309.521813614,
-        "net_pnl_usd": 429.951500208,
-        "roi": 1.38908303485,
-        "exit_reason": "提前止盈"
-      },
-      "capital_usd": 692.09516311,
-      "net_pnl_usd": 796.21760818,
-      "roi": 1.150445272002501
+      "close": 41.0099983215
     },
     {
       "date": "2026-03-30",
@@ -405,34 +123,7 @@
       "codes": [
         "C1"
       ],
-      "close": 48.2299995422,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2026-03-31",
-        "exit": "2026-04-17",
-        "expiry": "2026-04-20",
-        "strike": 50.4906004715,
-        "capital_usd": 392.810884072,
-        "net_pnl_usd": 105.885692708,
-        "roi": 0.26955895827,
-        "exit_reason": "满14天后盈利"
-      },
-      "addon": {
-        "entry": "2026-04-07",
-        "exit": "2026-04-22",
-        "expiry": "2026-04-27",
-        "strike": 50.1610007858,
-        "capital_usd": 227.95950026999998,
-        "net_pnl_usd": 281.505964974,
-        "roi": 1.2348946398,
-        "exit_reason": "满14天后盈利"
-      },
-      "capital_usd": 620.77038434,
-      "net_pnl_usd": 387.39165768,
-      "roi": 0.6240498378359735
+      "close": 48.2299995422
     },
     {
       "date": "2026-04-02",
@@ -440,16 +131,7 @@
       "codes": [
         "C1"
       ],
-      "close": 49.2000007629,
-      "call_entered": false,
-      "call_decision": "前首仓尚未到补仓日",
-      "paper_spread_recorded": false,
-      "paper_gate": "同簇有未平仓",
-      "base": null,
-      "addon": null,
-      "capital_usd": 0.0,
-      "net_pnl_usd": 0.0,
-      "roi": null
+      "close": 49.2000007629
     },
     {
       "date": "2026-04-28",
@@ -458,34 +140,7 @@
         "C1",
         "C2"
       ],
-      "close": 47.1399993896,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2026-04-29",
-        "exit": "2026-05-11",
-        "expiry": "2026-05-19",
-        "strike": 48.1525,
-        "capital_usd": 196.717919801,
-        "net_pnl_usd": 756.665467484,
-        "roi": 3.84644910972,
-        "exit_reason": "提前止盈"
-      },
-      "addon": {
-        "entry": "2026-05-06",
-        "exit": "2026-05-11",
-        "expiry": "2026-05-26",
-        "strike": 48.5181495285,
-        "capital_usd": 188.803395997,
-        "net_pnl_usd": 762.25436062,
-        "roi": 4.03729157834,
-        "exit_reason": "提前止盈"
-      },
-      "capital_usd": 385.5213158,
-      "net_pnl_usd": 1518.9198281,
-      "roi": 3.9399114027195896
+      "close": 47.1399993896
     },
     {
       "date": "2026-05-01",
@@ -493,16 +148,7 @@
       "codes": [
         "C3"
       ],
-      "close": 45.3699989319,
-      "call_entered": false,
-      "call_decision": "前首仓尚未到补仓日",
-      "paper_spread_recorded": false,
-      "paper_gate": "同簇有未平仓",
-      "base": null,
-      "addon": null,
-      "capital_usd": 0.0,
-      "net_pnl_usd": 0.0,
-      "roi": null
+      "close": 45.3699989319
     },
     {
       "date": "2026-05-18",
@@ -510,34 +156,7 @@
       "codes": [
         "C1"
       ],
-      "close": 48.1100006104,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2026-05-19",
-        "exit": "2026-06-05",
-        "expiry": "2026-06-08",
-        "strike": 49.0383006287,
-        "capital_usd": 285.87767185900003,
-        "net_pnl_usd": -49.4484975233,
-        "roi": -0.172970827703,
-        "exit_reason": "满14天后盈利"
-      },
-      "addon": {
-        "entry": "2026-05-26",
-        "exit": "2026-06-15",
-        "expiry": "2026-06-15",
-        "strike": 48.626299057,
-        "capital_usd": 290.391107132,
-        "net_pnl_usd": -29.6347520443,
-        "roi": -0.102051169325,
-        "exit_reason": "到期日开盘"
-      },
-      "capital_usd": 576.26877899,
-      "net_pnl_usd": -79.08324957,
-      "roi": -0.1372332710893489
+      "close": 48.1100006104
     },
     {
       "date": "2026-05-19",
@@ -545,16 +164,7 @@
       "codes": [
         "C2"
       ],
-      "close": 45.7200012207,
-      "call_entered": false,
-      "call_decision": "前首仓尚未到补仓日",
-      "paper_spread_recorded": false,
-      "paper_gate": "同簇有未平仓",
-      "base": null,
-      "addon": null,
-      "capital_usd": 0.0,
-      "net_pnl_usd": 0.0,
-      "roi": null
+      "close": 45.7200012207
     },
     {
       "date": "2026-05-22",
@@ -562,16 +172,7 @@
       "codes": [
         "C3"
       ],
-      "close": 46.8800010681,
-      "call_entered": false,
-      "call_decision": "前首仓尚未到补仓日",
-      "paper_spread_recorded": false,
-      "paper_gate": "同簇有未平仓",
-      "base": null,
-      "addon": null,
-      "capital_usd": 0.0,
-      "net_pnl_usd": 0.0,
-      "roi": null
+      "close": 46.8800010681
     },
     {
       "date": "2026-07-17",
@@ -579,34 +180,7 @@
       "codes": [
         "C1"
       ],
-      "close": 61.8199996948,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2026-07-20",
-        "exit": "2026-08-07",
-        "expiry": "2026-08-07",
-        "strike": 63.303799057,
-        "capital_usd": 544.00215023,
-        "net_pnl_usd": -544.00215023,
-        "roi": -1.0,
-        "exit_reason": "到期日开盘"
-      },
-      "addon": {
-        "entry": "2026-07-27",
-        "exit": "2026-08-13",
-        "expiry": "2026-08-14",
-        "strike": 56.3925,
-        "capital_usd": 471.46899738999997,
-        "net_pnl_usd": 232.679820842,
-        "roi": 0.493520935905,
-        "exit_reason": "满14天后盈利"
-      },
-      "capital_usd": 1015.47114762,
-      "net_pnl_usd": -311.32232939,
-      "roi": -0.306579197368294
+      "close": 61.8199996948
     },
     {
       "date": "2026-07-24",
@@ -614,16 +188,7 @@
       "codes": [
         "C3"
       ],
-      "close": 54.0699996948,
-      "call_entered": false,
-      "call_decision": "前首仓尚未到补仓日",
-      "paper_spread_recorded": false,
-      "paper_gate": "同簇有未平仓",
-      "base": null,
-      "addon": null,
-      "capital_usd": 0.0,
-      "net_pnl_usd": 0.0,
-      "roi": null
+      "close": 54.0699996948
     },
     {
       "date": "2026-08-07",
@@ -631,34 +196,7 @@
       "codes": [
         "C3"
       ],
-      "close": 59.1699981689,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2026-08-10",
-        "exit": "2026-08-20",
-        "expiry": "2026-08-28",
-        "strike": 61.5425,
-        "capital_usd": 353.273746925,
-        "net_pnl_usd": 8299.14249397,
-        "roi": 23.49210086,
-        "exit_reason": "提前止盈"
-      },
-      "addon": {
-        "entry": "2026-08-17",
-        "exit": "2026-08-20",
-        "expiry": "2026-09-04",
-        "strike": 66.7182515717,
-        "capital_usd": 357.735555743,
-        "net_pnl_usd": 8363.96014722,
-        "roi": 23.3802875139,
-        "exit_reason": "提前止盈"
-      },
-      "capital_usd": 711.00930267,
-      "net_pnl_usd": 16663.10264119,
-      "roi": 23.435843354880404
+      "close": 59.1699981689
     },
     {
       "date": "2026-11-16",
@@ -666,34 +204,7 @@
       "codes": [
         "C1"
       ],
-      "close": 215.270004272,
-      "call_entered": true,
-      "call_decision": "前首仓已平",
-      "paper_spread_recorded": true,
-      "paper_gate": "已记录",
-      "base": {
-        "entry": "2026-11-17",
-        "exit": "2026-12-03",
-        "expiry": "2026-12-07",
-        "strike": 226.445506287,
-        "capital_usd": 2476.3638149599997,
-        "net_pnl_usd": -128.700488078,
-        "roi": -0.0519715589853,
-        "exit_reason": "满14天后盈利"
-      },
-      "addon": {
-        "entry": "2026-11-24",
-        "exit": "2026-12-09",
-        "expiry": "2026-12-14",
-        "strike": 219.595996857,
-        "capital_usd": 1875.4268956699998,
-        "net_pnl_usd": 1882.71420499,
-        "roi": 1.00388568029,
-        "exit_reason": "满14天后盈利"
-      },
-      "capital_usd": 4351.79071063,
-      "net_pnl_usd": 1754.01371691,
-      "roi": 0.403055623200702
+      "close": 215.270004272
     },
     {
       "date": "2026-11-20",
@@ -701,16 +212,7 @@
       "codes": [
         "C3"
       ],
-      "close": 195.0,
-      "call_entered": false,
-      "call_decision": "前首仓尚未到补仓日",
-      "paper_spread_recorded": false,
-      "paper_gate": "同簇有未平仓",
-      "base": null,
-      "addon": null,
-      "capital_usd": 0.0,
-      "net_pnl_usd": 0.0,
-      "roi": null
+      "close": 195.0
     }
   ]
 }

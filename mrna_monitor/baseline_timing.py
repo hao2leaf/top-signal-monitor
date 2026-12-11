@@ -3,7 +3,10 @@
 import numpy as np
 import pandas as pd
 
-from .a_robustness import DRAWS, END, OOS, SEED, START
+START = pd.Timestamp("2020-01-01")
+OOS = pd.Timestamp("2023-01-01")
+END = pd.Timestamp("2026-12-09")
+SEED, DRAWS = 20261210, 10_000
 
 HORIZONS = (5, 10, 20, 40, 60)
 

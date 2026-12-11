@@ -25,5 +25,3 @@ def reset_below_sma200(state, close, sma200, on_disarm=None):
 def validate_l3_policy(config):
     if type(config.get("level_reset_below_sma200", False)) is not bool:
         raise ValueError("level_reset_below_sma200 must be true or false")
-    if config.get("l3_alert_mode", "all") not in ("all", "cluster_or_fill"):
-        raise ValueError("l3_alert_mode must be all or cluster_or_fill")

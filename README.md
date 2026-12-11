@@ -24,7 +24,7 @@
 
 ```bash
 python -m pip install -r requirements.txt
-python -m pytest -q tests/test_r2.py tests/test_signals.py tests/test_indicators.py
+python -m pytest -q
 python -m mrna_monitor.cli --mode backtest --offline --trade-date 2026-12-09
 python -m mrna_monitor.cli --mode weekly-preview --offline --trade-date 2026-12-04
 ```
@@ -43,4 +43,4 @@ python -m mrna_monitor.cli --mode weekly-preview --offline --trade-date 2026-12-
 
 预警与周报使用同一份 [state.json](state.json) 记录各标的最近确认日期、待发通知以及按渠道保存的发送记录。收盘任务自动补查上次成功处理之后的交易日，行情持续落后会发延迟提醒。需要核查某周时，在 **R2 stock signal monitor** 选择 `weekly-preview` 并输入当周周五日期，可在运行日志查看邮件正文；选择 `weekly` 则按该周发送记录处理投递。
 
-[MRNA 历史 L2 诊断](reports/l2_diagnostics/README.md) 和 [R1a 正股择时统计](R1a回测/择时统计.csv) 保留原研究日期与口径。当前监测和上表三份回放统一使用 R2。
+[MRNA 历史 L2 诊断](reports/l2_diagnostics/README.md) 和 [R1a 正股择时统计](R1a回测/择时统计.csv) 保留原研究日期与口径。历史 [逐日归因及变体对照](reports/l2_l3_variants/README.md) 保留正股字段，使用 [R1a 复核流程](R1a回测流程.md) 可以独立验证冻结的价格和择时结果。当前监测和上表三份回放统一使用 R2。

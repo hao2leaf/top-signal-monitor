@@ -1,4 +1,4 @@
-"""Independently recompute forward windows, controls and cash totals from exported bars and fills."""
+"""Independently verify archived R1a forward equity windows and matched controls."""
 
 import argparse
 import csv
@@ -105,99 +105,25 @@ def verify(folder, spec):
         values = sorted([float(d[col]) for d in details if d[col]], reverse=True)
         skip = min(z["剔除目标"], sum(v > 0 for v in values))
         same(z["剩余收益率中位(%)"], med(values[skip:]))
-    if not r["期权"]:
-        assert not (out / "逐张成交.csv").exists()
-        return r
-    legs = rows(out / "逐张成交.csv")
-    groups = rows(out / "交易组.csv")
-    audit = rows(out / "新信号决策.csv")
-    assert len(audit) == len(e)
-    by_signal = defaultdict(list)
-    rnd = defaultdict(list)
-    for p in legs:
-        by_signal[p["L3信号日"]].append(p)
-        if p["买入日"]:
-            cost = float(p["每股买入成本"]) * 100
-            same(p["投入($)"], cost)
-            if p["平仓日"]:
-                same(p["净盈亏($)"], float(p["每股卖出净回收"]) * 100 - cost)
-                if p["止盈触发收盘日"]:
-                    assert pos[p["平仓日"]] == pos[p["止盈触发收盘日"]] + 1
-                else:
-                    assert p["平仓日"] == p["理论到期日"]
-    for g in groups:
-        group = by_signal[g["L3信号日"]]
-        d = g["L3信号日"]
-        if not g["首仓买入日"]:
-            continue
-        assert pos[g["首仓买入日"]] == pos[d] + 1
-        expected = (
-            (pd.Timestamp(g["首仓买入日"]) + pd.Timedelta(days=7)).date().isoformat()
-        )
-        if expected <= date[-1]:
-            assert g["补仓买入日"] == next(day for day in date if day >= expected)
-        if g["状态"] == "已平仓":
-            same(
-                g["整组净盈亏($)"],
-                sum(float(p["净盈亏($)"]) for p in group if p["平仓日"]),
-            )
-        rnd[int(g["轮次"])].append(g)
-    for no, gs in rnd.items():
-        assert [g["入场性质"] for g in gs] in (["轮首"], ["轮首", "轮内换入"])
-        if no > 1:
-            prev = rnd[no - 1]
-            assert all(x["状态"] == "已平仓" for x in prev)
-            assert gs[0]["L3信号日"] >= max(
-                max(x["首仓平仓日"], x["补仓平仓日"]) for x in prev
-            )
-        if len(gs) == 2:
-            first, new = gs
-            assert pos[new["L3信号日"]] >= pos[first["补仓买入日"]] + 4
-            assert max(first["首仓平仓日"], first["补仓平仓日"]) > new["L3信号日"]
-            if first["首仓平仓日"] > new["L3信号日"]:
-                assert first["首仓平仓日"] == new["首仓买入日"]
-    completed_rounds = [
-        {
-            "状态": "已平仓",
-            "净盈亏($)": sum(float(g["整组净盈亏($)"]) for g in gs),
-            "投入($)": sum(float(g["整组投入($)"]) for g in gs),
-        }
-        for gs in rnd.values()
-        if all(g["状态"] == "已平仓" for g in gs)
-    ]
-    for kind, records, pnl, paid in (
-        ("期权交易组", groups, "整组净盈亏($)", "整组投入($)"),
-        ("完整交易轮", completed_rounds, "净盈亏($)", "投入($)"),
-        ("单张期权", legs, "净盈亏($)", "投入($)"),
-    ):
-        closed = [x for x in records if x["状态"] == "已平仓"]
-        ranked = sorted(closed, key=lambda x: -float(x[pnl]))
-        for z in (z for z in r["剔除"] if z["口径"] == kind):
-            n = min(z["剔除目标"], sum(float(x[pnl]) > 0 for x in ranked))
-            keep = ranked[n:]
-            assert z["实际剔除"] == n and z["余下笔数"] == len(keep)
-            same(z["剩余净盈亏($)"], sum(float(x[pnl]) for x in keep))
-            same(z["剩余投入($)"], sum(float(x[paid]) for x in keep))
     return r
 
 
 if __name__ == "__main__":
     repo = Path(__file__).resolve().parents[1]
     parser = argparse.ArgumentParser()
-    parser.add_argument("--workspace", type=Path, default=repo.parent)
+    parser.add_argument("--workspace", type=Path)
     parser.add_argument(
         "--registry", type=Path, default=repo / "research/r1a_assets.json"
     )
     parser.add_argument("--symbols", nargs="+")
     args = parser.parse_args()
     assets = json.loads(args.registry.read_text(encoding="utf8"))
-    for symbol in args.symbols or assets:
+    for symbol in args.symbols or ["MRNA"]:
         spec = assets[symbol]
-        folder = args.workspace / spec[1]
+        folder = (args.workspace or repo.parent) / spec[1]
         if (
             symbol == "MRNA"
-            and not folder.exists()
-            and args.workspace.resolve() == repo.parent
+            and args.workspace is None
         ):
             folder = repo
         result = verify(folder, spec)

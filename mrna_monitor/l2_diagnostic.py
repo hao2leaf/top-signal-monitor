@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from . import indicators
-from .runtime import _market_schedule
+from .market import calendar as _market_schedule
 from .signals import overheat_signals, regime_filter_status, reversal_signals
 from .state import (
     _check_invalidations,

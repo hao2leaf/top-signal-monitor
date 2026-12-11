@@ -1,3 +1,4 @@
+"""Historical MRNA equity replay for the frozen research reports."""
 import json
 import logging
 from pathlib import Path
@@ -30,7 +31,6 @@ def empty_state() -> dict:
         "level2_events": [],
         "invalidations": [],
         "provisional": [],
-        "paper_l3": [],
         "last_processed_date": None,
     }
 
@@ -268,8 +268,9 @@ def process_close(frame: pd.DataFrame, index: int, state: dict, config: dict, *,
     if qualified and depth_ok:
         path_cfg = config.get("path_study", {})
         if confirmation and path_cfg and (path_cfg.get("historical") or session_date >= path_cfg["effective_from"]):
-            from .path_options import trend_ok
-            if not trend_ok(row, path_cfg["require_positive_slope"]):
+            above = row.get("Close", float("nan")) > row.get("sma200", float("nan"))
+            slope_ok = not path_cfg["require_positive_slope"] or row.get("sma200_slope20", float("nan")) > 0
+            if not (above and slope_ok):
                 state["signal_log"].append({"date": session_date, "level": 3, "signals": list(confirmation),
                                                 "status": "blocked_by_sma200", "swing_id": swing_id})
                 confirmation = []

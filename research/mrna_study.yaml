@@ -1,0 +1,14 @@
+symbol: MRNA
+level_reset_below_sma200: true
+path_study:
+  historical: true
+  require_positive_slope: false
+  effective_from: '2026-12-09'
+backtest:
+  study:
+    train_start: '2020-01-01'
+    train_end: '2022-12-31'
+    test_start: '2024-01-01'
+    cluster_gap: 10
+    simulations: 1000
+    seed: 20261209

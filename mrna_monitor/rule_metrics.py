@@ -1,4 +1,4 @@
-"""Entry-open metrics and matched random sessions. Future bars are evaluation only."""
+"""Historical equity entry and forward-return measurements."""
 
 from collections import defaultdict
 from functools import lru_cache
@@ -6,9 +6,7 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
-from .baseline_timing import midrank
-from .rule_trace import END, OOS, START
-from .variant_metrics import drawdown
+from .baseline_timing import END, OOS, START, midrank
 
 HORIZONS = (5, 10, 20, 40)
 SEED = 20261210
@@ -103,38 +101,3 @@ class EntryMetrics:
             timing_score=float(np.mean(scores)) if all(np.isfinite(scores)) else np.nan,
         )
         return out
-
-
-def option_metrics(rows, legs):
-    costs = rows.option_cost.sum() if len(rows) else 0.0
-    net = rows.option_pnl.sum() if len(rows) else 0.0
-    settled = rows[rows.settled.eq(True)] if len(rows) else rows
-    pnls = settled.option_pnl if len(settled) else pd.Series(dtype=float)
-    changes = defaultdict(float)
-    for p in legs:
-        if p["signal"] in rows.index:
-            for d, value in p["equity_changes"].items():
-                changes[d] += value
-    return {
-        "entries": len(rows),
-        "settled": len(settled),
-        "contracts": int(rows.contracts.sum()) if len(rows) else 0,
-        "open_contracts": sum(
-            p["exit"] is None and p["signal"] in rows.index for p in legs
-        ),
-        "capital": costs,
-        "net_pnl": net,
-        "realized_pnl": sum(
-            p["pnl_usd"]
-            for p in legs
-            if p["exit"] is not None and p["signal"] in rows.index
-        ),
-        "roi": net / costs if costs else np.nan,
-        "marked_max_dd": drawdown(changes),
-        "win_rate": (pnls > 0).mean(),
-        "pnl_min": pnls.min(),
-        "pnl_p25": pnls.quantile(0.25),
-        "pnl_median": pnls.median(),
-        "pnl_p75": pnls.quantile(0.75),
-        "pnl_max": pnls.max(),
-    }

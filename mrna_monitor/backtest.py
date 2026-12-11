@@ -12,20 +12,35 @@ import pandas as pd
 import requests
 from matplotlib.patches import Rectangle
 
-from .call_addon_report import write_call_addon_study
-from .config import load_config
-from .indicators import add_indicators, mark_weekly_final_sessions
-from .path_options import add_path_features
-from .path_report import make_path_report
 from .provider import YFinanceProvider, normalize_daily
-from .runtime import _market_schedule, _retry_fetch
-from .short_calls import write_short_call_study
-from .short_puts import write_short_put_study
 from .signals import regime_filter_status
 from .state import empty_state, process_close
-from .study_report import fmt, table, write_study
+
+import time
+
+from .market import calendar
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _market_schedule(config, start, end):
+    return calendar({"calendar": config["market"].get("calendar", "NYSE")}, start, end)
+
+
+def _retry_fetch(fetch, retry_count: int, delay_seconds: int):
+    last_error = None
+    for attempt in range(1, retry_count + 1):
+        try:
+            result = fetch()
+            if result is None or getattr(result, "empty", False):
+                raise RuntimeError("provider returned no data")
+            return result
+        except Exception as exc:  # noqa: BLE001 - adapters raise different transport errors; retry all.
+            last_error = exc
+            LOGGER.warning("Data fetch attempt %s/%s failed (%s)", attempt, retry_count, type(exc).__name__)
+            if attempt < retry_count:
+                time.sleep(delay_seconds)
+    raise RuntimeError(f"Market data failed after {retry_count} attempts: {last_error}")
 
 SIGNAL_FORMULAS = {
     "O1": "收盘价 / SMA50 - 1 ≥ 35%",
@@ -403,221 +418,14 @@ def _draw_candles(frame: pd.DataFrame, events: list, suppressed: list, path: Pat
     plt.close(fig)
 
 
-def create_report(
-    frame: pd.DataFrame,
-    config: dict,
-    output_path: str,
-    chart_path: str,
-    source_note: str = "yfinance",
-    expected_latest: date | None = None,
-):
-    if frame.empty:
-        raise ValueError("Cannot create a report from an empty history")
-    latest_date = frame.index[-1].date()
-    if expected_latest and latest_date != expected_latest:
-        raise RuntimeError(f"Report data ends at {latest_date}, expected latest session {expected_latest}")
-    config = deepcopy(config)
-    config["path_study"]["historical"] = True
-    frame = add_path_features(frame, config)
-    periods = _period_specs(config, latest_date)
-    evaluation_start = min((period["start"] for period in periods), default=date(2020, 1, 1))
-    evaluation_frame = frame.loc[frame.index >= pd.Timestamp(evaluation_start)]
-    if evaluation_frame.empty:
-        raise ValueError("History does not include the configured evaluation periods")
-    raw_events, _, raw_statuses = replay(evaluation_frame, config, regime_enabled=False)
-    filtered_events, filtered_state, filtered_statuses = replay(evaluation_frame, config, regime_enabled=True)
-    other_config = deepcopy(config)
-    slope = config["path_study"]["require_positive_slope"]
-    other_config["path_study"]["require_positive_slope"] = not slope
-    other_events, _, _ = replay(evaluation_frame, other_config)
-    variants = {"L2": filtered_events, "L3_slope_off": other_events if slope else filtered_events,
-                "L3_slope_on": filtered_events if slope else other_events}
-    peak_window = frame.loc[(frame.index >= "2021-08-01") & (frame.index <= "2021-08-31")]
-    if peak_window.empty:
-        peak_date, peak_high = "N/A", None
-    else:
-        peak_date = peak_window["High"].idxmax().date().isoformat()
-        peak_high = float(peak_window["High"].max())
-    historical_start, historical_end = date(2020, 1, 1), date(2022, 6, 30)
-    historical_l2 = _events_in_period(
-        [event for event in filtered_events if event.get("type") == "level2"],
-        historical_start, min(historical_end, latest_date),
-    )
-    first_valid = next(
-        (event for event in historical_l2
-         if event["date"] >= peak_date and _status_for_event(event, filtered_statuses) == "未失效"),
-        None,
-    ) if peak_high is not None else None
-    if first_valid and peak_high is not None:
-        peak_pos = int(frame.index.get_loc(pd.Timestamp(peak_date)))
-        signal_pos = int(frame.index.get_loc(pd.Timestamp(first_valid["date"])))
-        delta_sessions = signal_pos - peak_pos
-        delta_calendar = (pd.Timestamp(first_valid["date"]) - pd.Timestamp(peak_date)).days
-        delta_price = first_valid["price"] - peak_high
-        peak_comparison = (
-            "2021年8月峰值之后首个未失效 L2 为 {}（USD {:.2f}），峰值为 {}（USD {:.2f}）；"
-            "相差 {} 个交易日、{} 个日历日，信号收盘相对峰值最高价差 USD {:+.2f}（{:+.1%}）。"
-        ).format(
-            first_valid["date"], first_valid["price"], peak_date, peak_high,
-            delta_sessions, delta_calendar, delta_price, delta_price / peak_high,
-        )
-    else:
-        peak_comparison = ("该回放区间没有 2021 年 8 月行情。" if peak_high is None else
-                           f"2021 年 8 月峰值为 {peak_date}（USD {peak_high:.2f}）。从峰值日至 "
-                           f"{min(historical_end, latest_date)}，已完成失效观察且仍有效的 L2 为 0 次。")
-
-    comparison = _comparison_table(
-        frame, raw_events, raw_statuses, filtered_events, filtered_statuses, periods
-    )
-    suppression_count = sum(
-        1 for item in filtered_state.get("signal_log", [])
-        if item.get("status") == "suppressed_by_regime"
-    )
-    filtered_keys = {
-        (event.get("date"), event.get("type"), tuple(event.get("signals", [])))
-        for event in filtered_events
-    }
-    suppressed_events = [
-        event for event in raw_events
-        if (event.get("date"), event.get("type"), tuple(event.get("signals", []))) not in filtered_keys
-    ]
-    _draw_candles(
-        frame, filtered_events, suppressed_events, Path(chart_path),
-        date(2020, 1, 1), latest_date,
-    )
-
-    lines = make_path_report(frame, variants, config, Path(output_path).parent)
-    write_short_put_study(frame, raw_events, config, Path(output_path).parent, source_note)
-    write_short_call_study(frame, raw_events, config, Path(output_path).parent, source_note)
-    write_call_addon_study(frame, raw_events, config, Path(output_path).parent, source_note)
-    lines += ["## 短期期权与信号图", "",
-              "[L3 按时间补仓与逐笔成交](l3_timed_calls.md)", "",
-              "[原 L3 跌破半价补仓对照](l3_cluster_calls.md)", "",
-              "[L3 不补仓 · 到期日开盘平仓与卖后高点](l3_open_exits.md)", "",
-              "[L3 次日开盘平仓与延期补仓](l3_call_addon.md)", "",
-              "[L3 三周期看涨期权逐笔回测](l3_three_week_calls.md)", "",
-              "[短期期权逐笔回测](l2_two_week_puts.md) · [可缩放的全部信号 K 线](mrna_signals.html) · [近期放大图](l2_recent.png)", ""]
-    lines += write_study(frame, filtered_events, config)
-    lines += ["## 各段实际使用的日线来源", ""]
-    coverage = []
-    for period in periods:
-        sample = frame.loc[str(period["start"]):str(period["end"])]
-        coverage.append([period["name"], sample.index.min().date() if len(sample) else "—",
-                         sample.index.max().date() if len(sample) else "—", len(sample),
-                         source_note if len(sample) else "无数据"])
-    lines += table(["区间", "实际首日", "实际末日", "交易日数", "实际来源"], coverage)
-    lines += [f"行情热身自 {frame.index[0].date()}，最新完成交易日 {latest_date}。", "",
-              "## 分段过滤对照（未分簇）", "",
-              "L1 为内部 ARMED 记录。两次回放只切换 L2 推送过滤，L3 使用相同内部前提和回撤门槛。", ""]
-    lines += comparison
-    lines += ["", peak_comparison, "", "## 逐日事件明细（未分簇）", "",
-              "日期、代码与正股远期收益供核查。各等级的方向性收益、MAE/MFE 与期权结果以簇首明细为准。", ""]
-    horizons = config["backtest"]["forward_return_sessions"]
-    for level in (2, 3):
-        details = []
-        for event in filtered_events:
-            if event["level"] != level:
-                continue
-            outcome = _metric_for_event(frame, event, horizons, 60)
-            details.append([event["date"], ",".join(event["signals"]), fmt(event["price"]),
-                            *[fmt(outcome[n] / 100, True) if outcome[n] is not None else "—" for n in horizons],
-                            _status_for_event(event, filtered_statuses) if level == 2 else "—"])
-        lines += [f"### L{level}", ""]
-        lines += table(["日期", "代码", "收盘价", *[f"{n}日标的收益" for n in horizons], "L2失效状态"], details)
-    lines += ["## 最近 12 个月的观察事件", ""]
-    recent = _events_in_period(filtered_events, latest_date - timedelta(days=365), latest_date)
-    lines += table(["日期", "等级", "代码", "收盘价"],
-                   [[e["date"], f"L{e['level']}", ",".join(e["signals"]), fmt(e["price"])]
-                    for e in recent if e["level"] in (2, 3)])
-    lines += ["## 历史 L3 复查", ""]
-    for month, target in [("2021-01", 105), ("2024-02", 100)]:
-        day = pd.Timestamp(month + "-15")
-        candidates = [e for e in filtered_events if e["level"] == 3 and
-                      abs((pd.Timestamp(e["date"]) - day).days) <= 45 and abs(e["price"] / target - 1) <= .25]
-        if not candidates:
-            lines += [f"- {month}（约 USD {target}）：前后 45 天、参考价 ±25% 内没有符合新版条件的 L3。"]
-            continue
-        e = min(candidates, key=lambda e: abs(e["price"] - target))
-        rules = "、".join(SIGNAL_FORMULAS[c] for c in e["signals"])
-        lines += [(f"- {month}（约 USD {target}）：邻近事件 {e['date']}，USD {e['price']:.2f}。"
-                  f"内部已有 L2，离 60 日高点 {e['distance60']:.1%}，触发 {rules}。")]
-    lines += ["", "## K 线与观察点", "", f"![MRNA 日线]({Path(chart_path).name})", ""]
-    output = Path(output_path)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
-    return {
-        "latest_session": latest_date.isoformat(),
-        "raw_level2_events": sum(1 for event in raw_events if event.get("type") == "level2"),
-        "filtered_level2_events": sum(1 for event in filtered_events if event.get("type") == "level2"),
-        "filtered_level3_events": sum(1 for event in filtered_events if event.get("type") == "level3"),
-        "suppressed_signal_hits": suppression_count,
-        "peak_date": peak_date,
-        "peak_high": peak_high,
-    }
-
-
-def main(argv=None):
-    parser = argparse.ArgumentParser(description="Replay MRNA signals and write a Markdown report")
-    parser.add_argument("--config", default="config.yaml")
-    option_studies = parser.add_mutually_exclusive_group()
-    option_studies.add_argument("--l3-cluster-only", action="store_true", help="Replay time-based L3 adds and the previous drawdown strategy")
-    option_studies.add_argument("--l3-open-only", action="store_true", help="Only replay open-only L3 calls and their post-exit highs")
-    option_studies.add_argument("--call-addon-only", action="store_true", help="Only replay next-open exits and the additional L3 call")
-    option_studies.add_argument("--short-calls-only", action="store_true", help="Only run the three-week L3 call study")
-    option_studies.add_argument("--short-puts-only", action="store_true", help="Only generate the two-week put study and zoomable charts")
-    parser.add_argument("--snapshot", help="Use this historical daily CSV directly and require coverage through --end")
-    parser.add_argument("--output")
-    parser.add_argument("--chart")
-    parser.add_argument("--start", default=None, help="History start, including indicator warm-up; defaults to config")
-    parser.add_argument("--end", default=None, help="Inclusive target end date; defaults to the latest completed session")
-    parser.add_argument("--input-csv", default=None, help="Local OHLCV CSV fallback, attempted after yfinance and Stooq")
-    parser.add_argument("--source-note", default=None, help="Override the source note in the report")
-    args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    config = load_config(args.config)
-    timezone = ZoneInfo(config.get("market", {}).get("timezone", "America/New_York"))
-    today = datetime.now(timezone).date()
-    end = date.fromisoformat(args.end) if args.end else today
-    start = date.fromisoformat(args.start) if args.start else date.fromisoformat(
-        config.get("backtest", {}).get("warmup_start", "2018-10-01")
-    )
-    if args.snapshot:
-        expected = _latest_completed_session(config, end)
-        path = Path(args.snapshot)
-        frame = _require_latest_row(_read_local_csv(path), expected, str(path))
-        source_note = f"本地日线快照 {path.as_posix()}"
-    else:
-        frame, source_note, expected = fetch_history(config, start, end, args.input_csv)
-    if args.source_note:
-        source_note += f"（备注：{args.source_note}）"
-    frame = frame.loc[(frame.index >= pd.Timestamp(start)) & (frame.index <= pd.Timestamp(expected))]
-    if frame.empty:
-        raise RuntimeError("No history remains after applying the requested date range")
-    frame = add_indicators(frame, config)
-    schedule = _market_schedule(config, frame.index[0].date(), frame.index[-1].date() + timedelta(days=7))
-    frame = mark_weekly_final_sessions(frame, schedule)
-    output = args.output or config["reports"]["backtest_markdown"]
-    chart = args.chart or config["reports"]["backtest_chart"]
-    if args.short_puts_only or args.short_calls_only or args.call_addon_only or args.l3_open_only or args.l3_cluster_only:
-        config["path_study"]["historical"] = True
-        enriched = add_path_features(frame, config)
-        first = min(period["start"] for period in config["backtest"]["periods"])
-        events, _, _ = replay(enriched.loc[first:], config, regime_enabled=False)
-        if args.call_addon_only or args.l3_open_only or args.l3_cluster_only:
-            path = write_call_addon_study(enriched, events, config, Path(output).parent, source_note,
-                                          open_only=args.l3_open_only, cluster_only=args.l3_cluster_only)
-        elif args.short_calls_only:
-            path = write_short_call_study(enriched, events, config, Path(output).parent, source_note)
-        else:
-            path = write_short_put_study(enriched, events, config, Path(output).parent, source_note, args.chart)
-        print(path)
-        return 0
-    summary = create_report(frame, config, output, chart, source_note, expected)
-    print(f"Report: {output}")
-    print(f"Chart: {chart}")
-    print(summary)
-    return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    from datetime import timezone
+    from .cli import ROOT, run
+
+    parser = argparse.ArgumentParser(description="生成 R2 正股收盘信号报告")
+    parser.add_argument("--end", type=date.fromisoformat)
+    parser.add_argument("--offline", action="store_true")
+    args = parser.parse_args()
+    run(ROOT, ROOT / "state.json", "backtest", datetime.now(timezone.utc), requested=args.end, offline=args.offline)

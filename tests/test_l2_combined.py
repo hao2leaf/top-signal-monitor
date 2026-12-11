@@ -137,7 +137,6 @@ def test_migration_copies_internal_checks_without_inventing_deliveries():
     day = "2026-12-09"
     live.update(
         last_processed_date=day,
-        paper_l3=[{"date": "2026-11-23", "status": "open"}],
         published_l2=[{"date": "2026-12-04", "status": "active"}],
         delivered=["mail"],
         signal_log=[{"status": "delivered"}],
@@ -153,7 +152,6 @@ def test_migration_copies_internal_checks_without_inventing_deliveries():
         fired_signals={"C1": {"date": day}},
         internal_fired_l2={"T7": {"date": day}},
         level2_events=[{"date": day, "status": "active", "internal_only": True}],
-        paper_l3=[{"date": "2020-03-13"}],
         published_l2=[{"date": day}],
         delivered=["historical"],
     )
@@ -162,7 +160,7 @@ def test_migration_copies_internal_checks_without_inventing_deliveries():
     assert out["current_level"] == 2 and out["armed_last_hot"] == day
     for key in ("fired_signals", "internal_fired_l2", "level2_events"):
         assert out[key] == rebuilt[key]
-    for key in ("paper_l3", "published_l2", "delivered", "signal_log", "close_results"):
+    for key in ("published_l2", "delivered", "signal_log", "close_results"):
         assert out[key] == previous[key]
     assert live == previous and migrate_internal(out, rebuilt, "2020-01-02") == out
     for change in (
