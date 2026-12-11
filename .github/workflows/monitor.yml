@@ -1,33 +1,35 @@
-name: MRNA signal monitor
+name: R2 stock signal monitor
 on:
   schedule:
-    # The mail-only job checks the exchange open for both DST offsets.
-    - cron: "35 13,14 * * 1-5"
-    - cron: "0,15,30 19 * * 1-5"
-    - cron: "0,15,30 20 * * 1-5"
-    - cron: "20,35,50 20 * * 1-5"
-    - cron: "20,35,50 21 * * 1-5"
-    # Beijing Tue-Sat 07:10 and 09:10 follow the US Mon-Fri close.
-    - cron: "10 23 * * 1-5"
-    - cron: "10 1 * * 2-6"
+    # Includes the hour before both normal and early NYSE closes (summer/winter).
+    - cron: '7,37 16,17,19,20 * * 1-5'
+    - cron: '25,55 20,21 * * 1-5'
+    - cron: '10 23 * * 1-5'
+    - cron: '10 1 * * 2-6'
+    # Saturday 10:17 Shanghai. Two same-day retries share the same Friday delivery key.
+    - cron: '17 2,6,10 * * 6'
   workflow_dispatch:
     inputs:
+      mode:
+        description: 预警、周报预览或发送当期周报
+        type: choice
+        default: auto
+        options: [auto, close, weekly-preview, weekly]
       trade_date:
-        description: "补跑截至指定交易日的收盘（YYYY-MM-DD，留空自动追平）"
-        required: false
+        description: 收盘截止日期或预览周报的周五（YYYY-MM-DD）
         type: string
+        required: false
       test_notify:
-        description: Send only a channel test (no state update)
+        description: 仅发送渠道测试
         type: boolean
         default: false
-
 permissions:
   contents: write
-
 jobs:
   run:
+    if: github.ref_name == github.event.repository.default_branch
     uses: ./.github/workflows/run-monitor.yml
     secrets: inherit
     with:
-      mode: ${{ inputs.test_notify && 'test' || github.event.schedule == '35 13,14 * * 1-5' && 'open' || 'auto' }}
+      mode: ${{ inputs.test_notify && 'test' || github.event.schedule == '17 2,6,10 * * 6' && 'weekly' || inputs.mode || 'auto' }}
       trade_date: ${{ inputs.trade_date || '' }}

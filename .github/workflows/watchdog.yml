@@ -1,14 +1,13 @@
-name: MRNA monitoring watchdog
+name: R2 monitoring watchdog
 on:
   schedule:
-    - cron: "17 23 * * 1-5"
+    - cron: '47 23 * * 1-5'
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   run:
+    if: github.ref_name == github.event.repository.default_branch
     uses: ./.github/workflows/run-monitor.yml
     secrets: inherit
     with:

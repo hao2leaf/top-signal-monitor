@@ -1,0 +1,31 @@
+name: Verify R2 alerts and weekly email
+on:
+  push:
+    branches: [main]
+    paths-ignore: [state.json]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Replay frozen signals and verify Saturday delivery
+        run: python -m pytest -q tests/test_r2.py tests/test_signals.py tests/test_indicators.py
+      - name: Render a recent complete trading week offline
+        run: python -m mrna_monitor.cli --mode weekly-preview --offline --trade-date 2026-12-04
+      - name: Verify weekly SMTP configuration without sending mail
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          SMTP_TO: ${{ secrets.SMTP_TO }}
+        run: python -m mrna_monitor.cli --mode check-smtp

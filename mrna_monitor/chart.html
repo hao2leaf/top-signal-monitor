@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>@@TITLE@@ · R2 日 K 线</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f6f7;color:#172435;font:14px/1.48 system-ui,"Microsoft YaHei",sans-serif}
+main{margin:0 auto;max-width:1680px;padding:clamp(12px,2vw,26px)}header,.bar,.group,.legends{display:flex;flex-wrap:wrap;align-items:center;gap:7px 12px}
+header{align-items:baseline;justify-content:space-between}h1{margin:0;font-size:clamp(21px,2vw,31px);letter-spacing:-.03em}a{color:#294e83}
+.period,.muted{color:#536476}.period{margin:2px 0 12px;font-variant-numeric:tabular-nums}.panel{background:#fff;border:1px solid #d5dce2;border-radius:8px;overflow:hidden}
+.bar,.legends{padding:8px 12px}.bar{border-bottom:1px solid #e1e6eb}.group{gap:4px}label{display:inline-flex;align-items:center;gap:4px}
+button,select,input{font:inherit;color:#192d42;background:#fff;border:1px solid #b9c5cf;border-radius:5px;min-height:30px;padding:3px 7px}button{cursor:pointer}button:hover{background:#eff3f8}
+.legend{border:0;padding:3px;min-height:24px}.legend[aria-pressed=false]{opacity:.49}.legend span{font-size:17px;line-height:1}.legends{gap:3px 12px}
+#surface{width:100%;position:relative;height:clamp(375px,64vh,810px);touch-action:none;outline-offset:-3px;cursor:grab}
+#surface.dragging{cursor:grabbing}canvas{position:absolute;width:100%;height:100%;left:0;top:0;pointer-events:none}
+#detail{min-height:45px;padding:8px 12px;border-top:1px solid #e1e6eb;background:#fafbfd;color:#32455b;font-variant-numeric:tabular-nums}
+kbd{font:inherit}button:focus-visible,#surface:focus-visible{outline:2px solid #5b38a0}
+@media(max-width:680px){main{padding:8px}.bar,.legends{padding:6px}.bar{gap:6px}.bar label{font-size:13px}#surface{height:60vh;min-height:360px}#signals{max-width:175px}}
+</style></head><body><main><header><h1>@@TITLE@@ · R2 日 K 线</h1><a href="signals.csv">信号明细 ↗</a></header>
+<p class="period" id="period"></p><section class="panel"><nav class="bar" aria-label="时间范围和信号定位">
+<div class="group"><button id="prev" aria-label="向前平移">← 前移</button><button id="next" aria-label="向后平移">后移 →</button></div>
+<div class="group"><button data-span="60">60 日</button><button data-span="125">125 日</button><button data-span="250">250 日</button><button data-span="0">全样本</button></div>
+<div class="group"><label>信号 <select id="signals" aria-label="按信号定位"></select></label><button id="latestL3">最近 L3</button></div><label>日期 <input type="date" id="datepick"></label>
+</nav>
+<div class="legends" id="legends" aria-label="显示图层"></div>
+<div id="surface" tabindex="0" role="application" aria-label="交互日 K 线。拖动或用左右键平移，滚轮或加减键缩放，双击复位。"><canvas id="base"></canvas><canvas id="overlay"></canvas></div>
+<div id="detail" aria-live="off"></div></section><p class="muted">拖动平移，滚轮围绕光标缩放，双击恢复最近半年。点击图例可切换图层。</p></main>
+<script id="bars" type="application/json">@@DATA@@</script>
+<script>
+"use strict";
+const d=JSON.parse(document.getElementById("bars").textContent);
+const $=id=>document.getElementById(id),surface=$("surface"),base=$("base"),overlay=$("overlay");
+const ctx=base.getContext("2d"),cross=overlay.getContext("2d"),n=d.date.length;
+const byDate=new Map(d.date.map((v,i)=>[v,i])),num=new Intl.NumberFormat("zh-CN",{maximumFractionDigits:2});
+const colors={up:"#237764",down:"#bc4e48",l2:"#9a5200",l3:"#6725b5",ma20:"#347aa5",ma200:"#8b6854"};
+const show={l2:true,l3:true,ma20:true,ma200:true};
+const signalMap=new Map();
+function add(map,i,v){if(!map.has(i))map.set(i,[]);map.get(i).push(v);}
+for(const s of d.signals)add(signalMap,s.pos,s);
+let span=Math.min(125,n),start=n-span,hover=-1,pinned=-1,gesture=null,ignoreClick=false;
+let cssW=0,cssH=0,left=66,right=0,topY=23,bottom=0,volTop=0,volBot=0,lo=0,hi=1,maxVol=1;
+let request=0,dirtyBase=true,dirtyOverlay=true,lastDetail="";
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+const fmt=v=>Number.isFinite(v)?num.format(v):"—";
+const cashVol=v=>v>=1e8?fmt(v/1e8)+"亿":v>=1e4?fmt(v/1e4)+"万":fmt(v);
+function labelChoice(v,t){const o=document.createElement("option");o.value=v;o.textContent=t;return o;}
+const hint=$("period");hint.textContent=d.date[0]+" 至 "+d.date[n-1]+" · "+n.toLocaleString("zh-CN")+" 个交易日 · "+d.currency;
+$("datepick").min=d.date[0];$("datepick").max=d.date[n-1];
+function signalChoices(){
+ const sel=$("signals"),previous=sel.value;
+ sel.replaceChildren(labelChoice("","选择 L2 或 L3"));
+ for(const s of d.signals){
+  sel.append(labelChoice(s.date,s.date+" · L"+s.level+" "+s.codes));
+ }
+ if(previous)sel.value=previous;
+}
+function legend(key,symbol,title){
+ const button=document.createElement("button"),icon=document.createElement("span");button.className="legend";button.dataset.layer=key;
+ icon.style.color=colors[key];icon.textContent=symbol+" ";button.append(icon,document.createTextNode(title));button.setAttribute("aria-pressed",show[key]);
+ button.onclick=()=>{show[key]=!show[key];button.setAttribute("aria-pressed",show[key]);schedule(true);};
+ $("legends").append(button);
+}
+legend("l3","◆","L3 回调");legend("l2","▼","L2 警告");
+legend("ma20","━","SMA20");legend("ma200","━","SMA200");
+signalChoices();
+function schedule(entire){
+ if(entire)dirtyBase=true;dirtyOverlay=true;
+ if(!request)request=requestAnimationFrame(()=>{request=0;if(dirtyBase){drawBase();dirtyBase=false;}if(dirtyOverlay){drawOverlay();dirtyOverlay=false;}});
+}
+function changeView(a,w){
+ span=clamp(w,Math.min(12,n),n);start=clamp(a,0,Math.max(0,n-span));hover=-1;schedule(true);
+}
+function focusDay(date){
+ const i=byDate.get(date);if(i===undefined)return;
+ pinned=i;$("datepick").value=date;
+ const w=Math.min(75,n);changeView(i-w/2,w);
+}
+function x(i){return left+(i-start+.5)*(right-left)/span;}
+function y(price){return bottom-(price-lo)*(bottom-topY)/(hi-lo);}
+function range(){return [Math.max(0,Math.floor(start)),Math.min(n-1,Math.ceil(start+span)-1)];}
+function line(c,x1,y1,x2,y2){c.moveTo(x1,y1);c.lineTo(x2,y2);}
+function marker(i,level,price,color){
+ const xx=x(i), yy=level==="l2"?y(price)-10:y(price)+12;
+ ctx.save();ctx.translate(xx,yy);ctx.beginPath();
+ if(level==="l3"){ctx.moveTo(0,-7);ctx.lineTo(7,0);ctx.lineTo(0,7);ctx.lineTo(-7,0);ctx.closePath();}
+ else if(level==="l2"){ctx.moveTo(-6,-5);ctx.lineTo(6,-5);ctx.lineTo(0,5.5);ctx.closePath();}
+ if(level==="l3"||level==="l2"){ctx.fillStyle=color;ctx.fill();ctx.strokeStyle="#fff";ctx.lineWidth=2;ctx.stroke();}
+ if(level==="l3"&&span<=130){ctx.font="bold 10px system-ui";ctx.textAlign="center";ctx.lineWidth=3;ctx.strokeStyle="#fff";ctx.strokeText("L3",0,17);ctx.fillStyle=color;ctx.fillText("L3",0,17);}
+ ctx.restore();
+}
+function averageLine(values,color,a,b,step){
+ ctx.beginPath();ctx.lineWidth=1.35;ctx.strokeStyle=color;let on=false;
+ function plot(i){const v=values[i];if(v===null){on=false;return;}if(on)ctx.lineTo(x(i),y(v));else ctx.moveTo(x(i),y(v));on=true;}
+ for(let i=a;i<=b;i+=step)plot(i);if((b-a)%step)plot(b);ctx.stroke();
+}
+function drawBase(){
+ if(!cssW||!cssH)return;
+ const [a,b]=range();right=cssW-14;left=cssW<560?51:66;
+ volBot=cssH-30;volTop=volBot-Math.round(cssH*.15);bottom=volTop-30;
+ lo=Infinity;hi=-Infinity;maxVol=1;
+ for(let i=a;i<=b;i++){lo=Math.min(lo,d.low[i]);hi=Math.max(hi,d.high[i]);maxVol=Math.max(maxVol,d.volume[i]);
+  if(show.ma20&&d.ma20[i]!=null){lo=Math.min(lo,d.ma20[i]);hi=Math.max(hi,d.ma20[i]);}
+  if(show.ma200&&d.ma200[i]!=null){lo=Math.min(lo,d.ma200[i]);hi=Math.max(hi,d.ma200[i]);}}
+ const pad=Math.max((hi-lo)*.11,hi*.004,.001);lo=Math.max(0,lo-pad);hi+=pad;
+ ctx.clearRect(0,0,cssW,cssH);ctx.fillStyle="#fff";ctx.fillRect(0,0,cssW,cssH);
+ ctx.font="11px system-ui";ctx.textBaseline="middle";ctx.textAlign="right";ctx.lineWidth=1;
+ for(let k=0;k<=4;k++){const price=lo+(hi-lo)*k/4,yy=Math.round(y(price))+.5;
+  ctx.fillStyle="#506074";ctx.fillText(fmt(price),left-6,yy);ctx.strokeStyle="#e8ecf0";ctx.beginPath();line(ctx,left,yy,right,yy);ctx.stroke();}
+ ctx.fillStyle="#607080";ctx.textAlign="left";ctx.fillText(d.currency,6,10);ctx.fillText("量",7,volTop+7);
+ ctx.textAlign="right";ctx.fillText(cashVol(maxVol),left-6,volTop+20);
+ const ticks=Math.max(2,Math.min(8,Math.floor((right-left)/97)));
+ for(let k=0;k<ticks;k++){const i=Math.round(a+(b-a)*k/(ticks-1)),xx=x(i);ctx.textAlign=k===0?"left":k===ticks-1?"right":"center";
+  ctx.fillText(d.date[i],clamp(xx,left,right),cssH-12);}
+ ctx.save();ctx.beginPath();ctx.rect(left,0,right-left,volBot+1);ctx.clip();
+ const dx=(right-left)/span, step=Math.max(1,Math.ceil(1.6/dx)), body=Math.max(1,Math.min(24,dx*step*.64));
+ // Aggregate only subpixel candles for the displayed interval. Tooltip and studies retain daily data.
+ for(let i=a;i<=b;i+=step){
+  const end=Math.min(b,i+step-1),xx=x((i+end)/2),op=d.open[i],cl=d.close[end];let high=d.high[i],low=d.low[i],v=d.volume[i];
+  for(let j=i+1;j<=end;j++){high=Math.max(high,d.high[j]);low=Math.min(low,d.low[j]);v=Math.max(v,d.volume[j]);}
+  const up=cl>=op,col=up?colors.up:colors.down;ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=1;
+  ctx.beginPath();line(ctx,xx,y(high),xx,y(low));ctx.stroke();
+  ctx.fillRect(xx-body/2,Math.min(y(op),y(cl)),body,Math.max(1,Math.abs(y(op)-y(cl))));
+  ctx.fillStyle=up?"#a0c7bb":"#dfb7b1";const h=(volBot-volTop)*v/maxVol;ctx.fillRect(xx-body/2,volBot-h,body,h);
+ }
+ if(show.ma20)averageLine(d.ma20,colors.ma20,a,b,step);if(show.ma200)averageLine(d.ma200,colors.ma200,a,b,step);
+ for(const s of d.signals){if(s.pos<a||s.pos>b)continue;
+  if(s.level===2&&show.l2)marker(s.pos,"l2",s.high,colors.l2);
+  if(s.level===3&&show.l3)marker(s.pos,"l3",s.low,colors.l3);}
+ ctx.restore();surface.dataset.start=start.toFixed(3);surface.dataset.span=span.toFixed(3);
+}
+function drawOverlay(){
+ cross.clearRect(0,0,cssW,cssH);
+ const h=hover>=0?hover:pinned;
+ if(!gesture&&h>=0&&x(h)>=left&&x(h)<=right){
+  const xx=x(h);cross.strokeStyle="#5a6475";cross.lineWidth=1;cross.setLineDash([3,4]);cross.beginPath();line(cross,xx,topY,xx,volBot);cross.stroke();cross.setLineDash([]);}
+ const i=h>=0?h:Math.min(n-1,Math.floor(start+span-1));
+ const info=[d.date[i],"开 "+fmt(d.open[i]),"高 "+fmt(d.high[i]),"低 "+fmt(d.low[i]),"收 "+fmt(d.close[i]),"量 "+cashVol(d.volume[i])];
+ for(const s of signalMap.get(i)||[]){
+  info.push("L"+s.level+" "+s.codes+(s.above!=null?" · 前10日高于 SMA20 "+s.above+" 天":"")+(s.level===2?(s.screen?" · 参考筛选通过":" · 参考筛选未通过"):" · 簇首 "+s.cluster));}
+ const text=info.join("　");if(text!==lastDetail){$("detail").textContent=text;lastDetail=text;}
+}
+function resize(){
+ const box=surface.getBoundingClientRect(),w=Math.round(box.width),h=Math.round(box.height),ratio=Math.min(2,window.devicePixelRatio||1);
+ if(w===cssW&&h===cssH&&base.width===Math.round(w*ratio))return;cssW=w;cssH=h;
+ for(const [c,g] of [[base,ctx],[overlay,cross]]){c.width=Math.round(w*ratio);c.height=Math.round(h*ratio);g.setTransform(ratio,0,0,ratio,0,0);}
+ schedule(true);
+}
+function pointDay(clientX){const xx=clientX-surface.getBoundingClientRect().left;return clamp(Math.floor(start+(xx-left)*span/(right-left)),0,n-1);}
+function zoom(factor,anchor){
+ const w=clamp(span*factor,Math.min(n,12),n);changeView(start+(span-w)*anchor,w);
+}
+surface.addEventListener("wheel",e=>{e.preventDefault();const xx=e.clientX-surface.getBoundingClientRect().left;
+ const delta=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?cssH:1);
+ zoom(Math.exp(clamp(delta,-400,400)*.002),clamp((xx-left)/(right-left),0,1));},{passive:false});
+surface.addEventListener("pointerdown",e=>{
+ if(!e.isPrimary||e.button!==0)return;
+ surface.focus({preventScroll:true});surface.setPointerCapture(e.pointerId);
+ gesture={id:e.pointerId,origin:e.clientX,from:start,moved:false};surface.classList.add("dragging");hover=-1;
+});
+surface.addEventListener("pointermove",e=>{
+ if(gesture&&e.pointerId===gesture.id){const dx=e.clientX-gesture.origin;
+  if(Math.abs(dx)>2)gesture.moved=true;
+  if(gesture.moved)changeView(gesture.from-dx*span/(right-left),span);return;}
+ hover=pointDay(e.clientX);schedule(false);
+});
+function release(e){
+ if(!gesture||e.pointerId!==gesture.id)return;
+ ignoreClick=gesture.moved;gesture=null;surface.classList.remove("dragging");
+ if(surface.hasPointerCapture(e.pointerId))surface.releasePointerCapture(e.pointerId);schedule(false);
+}
+surface.addEventListener("pointerup",release);surface.addEventListener("pointercancel",release);
+surface.addEventListener("pointerleave",()=>{if(!gesture){hover=-1;schedule(false);}});
+surface.addEventListener("click",e=>{if(!ignoreClick){pinned=pointDay(e.clientX);$("datepick").value=d.date[pinned];schedule(false);}ignoreClick=false;});
+surface.addEventListener("dblclick",()=>{pinned=-1;changeView(n-Math.min(n,125),Math.min(n,125));});
+surface.addEventListener("keydown",e=>{const k=e.key;if(!["ArrowLeft","ArrowRight","+","=","-","Home","End"].includes(k))return;e.preventDefault();
+ if(k==="ArrowLeft"||k==="ArrowRight")changeView(start+(k==="ArrowLeft"?-1:1)*Math.max(1,Math.round(span*.12)),span);
+ else if(k==="Home"||k==="End")changeView(k==="Home"?0:n-span,span);else zoom(k==="-"?1.4:1/1.4,.5);
+});
+$("prev").onclick=()=>changeView(start-span*.6,span);$("next").onclick=()=>changeView(start+span*.6,span);
+document.querySelectorAll("[data-span]").forEach(b=>b.onclick=()=>{const w=+b.dataset.span||n;changeView(start+span-w,w);});
+$("signals").onchange=e=>focusDay(e.target.value);
+const latest=d.signals.filter(s=>s.level===3).at(-1);
+$("latestL3").disabled=!latest;$("latestL3").onclick=()=>{if(latest){$("signals").value=latest.date;focusDay(latest.date);}};
+$("datepick").onchange=e=>{const day=e.target.value;if(!day)return;const i=d.date.findIndex(t=>t>=day);focusDay(d.date[i<0?n-1:i]);};
+function readHash(){const h=new URLSearchParams(location.hash.slice(1));
+ const day=h.get("date");if(byDate.has(day)){if([...$("signals").options].some(o=>o.value===day))$("signals").value=day;focusDay(day);}else schedule(true);}
+new ResizeObserver(resize).observe(surface);resize();readHash();window.addEventListener("hashchange",readHash);
+</script></body></html>

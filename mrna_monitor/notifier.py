@@ -1,4 +1,5 @@
 import logging
+import hashlib
 import os
 import smtplib
 import ssl
@@ -66,7 +67,7 @@ class NotificationDispatcher:
         selected.sessions = [item for item in self.sessions if (item[0] == "smtp") == smtp]
         return selected if selected.sessions else None
 
-    def send(self, title: str, body: str, *, require_all: bool = False, already_sent=(), on_sent=None) -> bool:
+    def send(self, title: str, body: str, *, require_all: bool = False, already_sent=(), on_sent=None, message_key=None) -> bool:
         if not self.sessions:
             LOGGER.error("No notification provider is configured; alert was not delivered: %s\n%s", title, body)
             return False
@@ -100,7 +101,7 @@ class NotificationDispatcher:
                     if response.json().get("code", 0) != 0:
                         raise NotificationError("Server酱 API returned an error")
                 elif name == "smtp":
-                    self._send_smtp(values, title, body)
+                    self._send_smtp(values, title, body, message_key)
             except Exception as exc:  # noqa: BLE001 - isolate each channel and redact provider errors.
                 errors.append(f"{name}: {type(exc).__name__}")
                 # Exception messages can include credential-bearing request URLs.
@@ -118,11 +119,13 @@ class NotificationDispatcher:
         return True
 
     @staticmethod
-    def _send_smtp(values: dict, title: str, body: str) -> None:
+    def _send_smtp(values: dict, title: str, body: str, message_key=None) -> None:
         message = EmailMessage()
         message["Subject"] = title
         message["From"] = values["from"]
         message["To"] = values["to"]
+        if message_key:
+            message["Message-ID"] = "<" + hashlib.sha256(message_key.encode()).hexdigest() + "@top-signal-monitor.local>"
         message.set_content(body)
         if values["use_ssl"]:
             server_context = smtplib.SMTP_SSL(

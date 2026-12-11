@@ -1,2 +1,7 @@
-config.yaml text eol=crlf
-R1a回测/** text eol=lf
+* text=auto
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.csv text eol=lf
+*.md text eol=lf
+*.json text eol=lf

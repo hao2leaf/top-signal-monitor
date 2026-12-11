@@ -1,46 +1,37 @@
-name: Run MRNA monitor
+name: Run R2 monitor
 on:
   workflow_call:
     inputs:
-      trade_date:
-        required: false
-        type: string
       mode:
         required: true
         type: string
-
+      trade_date:
+        required: false
+        type: string
 permissions:
   contents: write
-
 concurrency:
   group: mrna-monitor-state
   cancel-in-progress: false
-
 jobs:
   monitor:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 35
     steps:
-      - name: Check out repository
+      - uses: actions/checkout@v4
         id: checkout
-        uses: actions/checkout@v4
         with:
-          fetch-depth: 0
-          ref: ${{ github.ref_name }}
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: '3.11'
           cache: pip
-
-      - name: Install dependencies
-        run: python -m pip install -r requirements.txt
-
-      - name: Run scheduled monitor
+      - run: python -m pip install -r requirements.txt
+      - name: Process the market session
         env:
+          MODE: ${{ inputs.mode }}
           TRADE_DATE: ${{ inputs.trade_date }}
-          MONITOR_MODE: ${{ inputs.mode }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           BARK_KEY: ${{ secrets.BARK_KEY }}
@@ -54,35 +45,22 @@ jobs:
           SMTP_USE_TLS: ${{ secrets.SMTP_USE_TLS }}
           SMTP_USE_SSL: ${{ secrets.SMTP_USE_SSL }}
         run: |
-          if [[ "$MONITOR_MODE" == test && -n "$TRADE_DATE" ]]; then
-            echo "::error::Choose a trade date or a channel test, not both"
-            exit 2
-          elif [[ "$MONITOR_MODE" == test ]]; then
-            python -m mrna_monitor.cli --test-notify
-          elif [[ -n "$TRADE_DATE" ]]; then
-            python -m mrna_monitor.cli --mode "$MONITOR_MODE" --trade-date "$TRADE_DATE"
-          else
-            python -m mrna_monitor.cli --mode "$MONITOR_MODE"
-          fi
-
-      - name: Commit monitor state
-        if: always() && inputs.mode != 'test' && steps.checkout.outcome == 'success'
+          args=(--mode "$MODE")
+          if [[ -n "$TRADE_DATE" ]]; then args+=(--trade-date "$TRADE_DATE"); fi
+          python -m mrna_monitor.cli "${args[@]}"
+      - name: Save confirmed sessions and delivery receipts
+        if: always() && steps.checkout.outcome == 'success' && inputs.mode != 'test' && inputs.mode != 'weekly-preview'
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add state.json
-          if [[ -f reports/paper.md ]]; then git add reports/paper.md; fi
-          if [[ -f reports/l3_daily_summary.md ]]; then git add reports/l3_daily_summary.md; fi
-          if git diff --cached --quiet; then
-            echo "state.json unchanged"
-            exit 0
-          fi
-          git commit -m "Update MRNA monitor state"
-          for attempt in 0 1 2 3; do
-            if git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME"; then
-              exit 0
-            fi
+          git add -- state.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Record R2 sessions and deliveries'
+          for attempt in 1 2 3; do
+            if git pull --rebase origin "$BRANCH" && git push origin "HEAD:$BRANCH"; then exit 0; fi
             if [[ -d .git/rebase-merge || -d .git/rebase-apply ]]; then git rebase --abort; fi
-            if [[ $attempt -lt 3 ]]; then sleep $((2 ** attempt)); fi
+            sleep "$((attempt * 2))"
           done
           exit 1
