@@ -1,5 +1,9 @@
 {
-  "delivered": {},
+  "delivered": {
+    "weekly/2026-12-11": [
+      "smtp"
+    ]
+  },
   "outbox": {},
   "symbols": {
     "CRWD": {
